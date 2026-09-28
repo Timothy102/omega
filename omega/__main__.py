@@ -219,20 +219,23 @@ async def _resume_command(rest: list[str]) -> list[str] | None:
     if not rows:
         console.print("[dim]no sessions for this directory[/dim]")
         return None
-    console.print(session.render_list(cwd=cwd))
+    console.print(session.render_list(cwd=cwd, numbered=True))
     if not sys.stdin.isatty():
         return None
     try:
         answer = (await asyncio.to_thread(
-            input, "resume which? (number, blank to cancel): ")).strip()
+            input, f"resume which? (1-{len(rows)}, or an id; blank to cancel): ")).strip()
     except (EOFError, KeyboardInterrupt):
         return None
-    if not answer.isdigit():
+    if not answer:
         return None
-    idx = int(answer) - 1
-    if not (0 <= idx < len(rows)):
-        return None
-    return ["--resume", rows[idx].id, *rest]
+    if answer.isdigit() and 1 <= int(answer) <= len(rows):
+        return ["--resume", rows[int(answer) - 1].id, *rest]
+    matches = [s for s in rows if s.id.startswith(answer)]
+    if len(matches) == 1:
+        return ["--resume", matches[0].id, *rest]
+    console.print(f"[red]no session matches {answer!r}[/red]")
+    return None
 
 
 def _trace(argv: list[str]) -> None:

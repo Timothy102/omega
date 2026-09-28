@@ -180,10 +180,11 @@ def latest(cwd: str | None = None) -> Session | None:
     return here[0] if here else None
 
 
-def render_list(limit: int = 20, cwd: str | None = None) -> str:
+def render_list(limit: int = 20, cwd: str | None = None, numbered: bool = False) -> str:
     """One session per line: wrapped rows make the list unparseable. `cwd`
     filters to that directory's sessions only (used by `omega resume` with
-    no id, and `sessions --resume`'s hint)."""
+    no id, and `sessions --resume`'s hint). `numbered` prefixes each row with
+    its 1-based index for pick-by-number prompts."""
     rows = all_sessions()
     if cwd is not None:
         rows = [s for s in rows if s.cwd == cwd]
@@ -193,15 +194,17 @@ def render_list(limit: int = 20, cwd: str | None = None) -> str:
     now = time.time()
     import shutil
     cols = shutil.get_terminal_size((80, 24)).columns
-    lines = [f"{'ID':<22}{'AGE':>6}{'TURNS':>6}  {'CWD':<24}PROMPT"]
-    for s in rows:
+    num = "#   " if numbered else ""
+    lines = [f"{num}{'ID':<22}{'AGE':>6}{'TURNS':>6}  {'CWD':<24}PROMPT"]
+    for i, s in enumerate(rows, 1):
         age = now - s.updated
         ago = (f"{age/86400:.0f}d" if age > 86400 else
                f"{age/3600:.0f}h" if age > 3600 else f"{age/60:.0f}m")
         cwd = s.cwd.replace(str(Path.home()), "~")
         if len(cwd) > 23:
             cwd = "…" + cwd[-22:]
-        lines.append(f"{s.id:<22}{ago:>6}{s.turns:>6}  {cwd:<24}"
+        num = f"{i:<4}" if numbered else ""
+        lines.append(f"{num}{s.id:<22}{ago:>6}{s.turns:>6}  {cwd:<24}"
                      f"{s.first_prompt(200)}")
     # hard-truncate: a wrapped row makes the list unreadable and unparseable
     # Stay strictly under the terminal width: a line of exactly `cols` chars
