@@ -13,6 +13,26 @@ DIR = Path.home() / ".omega" / "sessions"
 # Shared with __main__'s resumed-session marker so UIs can identify and
 # exclude it from turn/message counts shown to the user.
 RESUME_PREFIX = "[session resumed"
+INTERRUPTED = "[previous turn interrupted by user]"
+
+
+def is_marker(msg: Message) -> bool:
+    """A synthetic user message omega itself injected (resume note, interrupt
+    note) -- shown to the model, never replayed to the user as a prompt."""
+    return (msg.get("role") == "user"
+            and str(msg.get("content", "")).startswith((RESUME_PREFIX, INTERRUPTED)))
+
+
+def mark_resumed(history: list[Message]) -> None:
+    """Tell the model it is mid-conversation. Any earlier resume note is
+    dropped first so repeated resumes don't stack markers in the transcript."""
+    history[:] = [m for m in history
+                  if not str(m.get("content", "")).startswith(RESUME_PREFIX)
+                  or m.get("role") != "user"]
+    if history:
+        history.append({"role": "user", "content":
+                        f"{RESUME_PREFIX} — the {len(history)} messages above are our "
+                        f"earlier conversation and are available to you]"})
 
 
 @dataclass
@@ -77,8 +97,7 @@ class Session:
         self.mode = mode
         repair(history)
         if interrupted:
-            history.append({"role": "user",
-                            "content": "[previous turn interrupted by user]"})
+            history.append({"role": "user", "content": INTERRUPTED})
         self._sync_jsonl(history)
         self.save()
 

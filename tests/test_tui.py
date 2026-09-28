@@ -918,8 +918,10 @@ async def test_sessions_command_lists_and_resumes(tmp_path):
         await pilot.press("enter")
         await _wait_for(pilot, lambda: app.sess.id == other.id)
 
-        assert app.history[-1] == {"role": "user", "content": "earlier task"}
+        assert app.history[0] == {"role": "user", "content": "earlier task"}
+        assert app.history[-1]["content"].startswith(session.RESUME_PREFIX)
         blob = "\n".join(_texts(app.query_one(Transcript)))
+        assert "earlier task" in blob
         assert "resumed" in blob
 
 
@@ -1203,3 +1205,27 @@ async def test_streaming_text_is_never_parsed_as_markup(delta):
         await pilot.pause()
         joined = "\n".join(_texts(t))
         assert delta in joined and transcript_module._CURSOR in joined
+
+
+@pytest.mark.asyncio
+async def test_resumed_session_replays_conversation():
+    sess = session.Session.new(cwd=str(Path.cwd()))
+    sess.history = [
+        {"role": "user", "content": "fix the flaky test"},
+        {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "c1", "function": {"name": "bash", "arguments": json.dumps({"command": "pytest -q"})}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "1 failed"},
+        {"role": "assistant", "content": "The test races on a timer."},
+        {"role": "user", "content": session.INTERRUPTED},
+    ]
+    session.mark_resumed(sess.history)
+    app = tui.OmegaApp(FakeCfg(), sess, "build", sess.history)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        blob = "\n".join(_texts(app.query_one(Transcript)))
+    assert "fix the flaky test" in blob
+    assert "pytest -q" in blob
+    assert "races on a timer" in blob
+    assert "interrupted" in blob
+    assert "resumed" in blob
+    assert session.RESUME_PREFIX not in blob

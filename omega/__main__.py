@@ -168,12 +168,7 @@ async def main() -> None:
         sess.model_override = model_alias
     tools.SESSION_ID = sess.id
     history = sess.history
-    if history:
-        # Without this the model has no signal it is mid-conversation and can
-        # mistake a resumed session for a cold start.
-        history.append({"role": "user", "content":
-                        f"{session.RESUME_PREFIX} — the {len(history)} messages "
-                        f"above are our earlier conversation and are available to you]"})
+    session.mark_resumed(history)
 
     prompt = " ".join(argv).strip()
     # A one-shot prompt always uses ui/plain.py, even from a real terminal;
@@ -190,6 +185,7 @@ async def main() -> None:
 
     if resumed_note:
         console.print(f"[dim]{resumed_note}[/dim]")
+        plain.print_resume_tail(history)
 
     # No prompt on argv and stdin isn't a terminal: read it from there, so
     # `echo "fix the tests" | omega` works instead of only piping into a REPL

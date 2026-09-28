@@ -3,7 +3,7 @@ from typing import Any
 
 from rich.console import Console
 
-from .. import events, loop, permissions, trace
+from .. import events, loop, permissions, session, trace
 from ..config import Config
 from ..session import Message, Session
 from . import format
@@ -101,6 +101,31 @@ def render(ev: events.Event) -> None:
             console.print(format.job_started(ev), highlight=False)
         case _ if _JobFinished is not None and isinstance(ev, _JobFinished):
             console.print(format.job_finished(ev), highlight=False)
+
+
+def _clip_lines(text: str, max_lines: int) -> str:
+    lines = text.strip().splitlines()
+    if len(lines) <= max_lines:
+        return "\n".join(lines)
+    return "\n".join(lines[:max_lines] + [f"… ({len(lines) - max_lines} more lines)"])
+
+
+def print_resume_tail(history: list[Message], max_lines: int = 12) -> None:
+    """The last prompt and reply, dimmed, so a one-shot `--resume` shows what
+    it is continuing from instead of only a message count."""
+    prompt = reply = None
+    for m in reversed(history):
+        if m.get("role") == "assistant" and m.get("content") and reply is None:
+            reply = str(m["content"])
+        elif m.get("role") == "user" and not session.is_marker(m):
+            prompt = str(m.get("content", ""))
+            break
+    if prompt is None:
+        return
+    console.print(f"[dim]› {format.esc(_clip_lines(prompt, max_lines))}[/dim]", highlight=False)
+    if reply:
+        console.print(f"[dim]{format.esc(_clip_lines(reply, max_lines))}[/dim]", highlight=False)
+    console.print()
 
 
 async def run_prompt(cfg: Config, history: list[Message], prompt: str, mode: str,

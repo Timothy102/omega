@@ -11,6 +11,7 @@ pane tracks the running turn (phase, elapsed time, tokens, thinking time)
 instead of per-row spinners."""
 from __future__ import annotations
 
+import json
 import textwrap
 import time
 from collections.abc import Callable
@@ -25,7 +26,7 @@ from textual.events import Click, Resize
 from textual.timer import Timer
 from textual.widgets import Static
 
-from ... import events
+from ... import events, session
 from .. import format
 from . import theme
 from .status import SPINNER_FRAMES
@@ -387,6 +388,59 @@ class Transcript(VerticalScroll):
 
     def set_session(self, session_id: str) -> None:
         self._session_id = session_id
+
+    def clear(self) -> None:
+        """Drop every rendered block (switching sessions in place)."""
+        for child in list(self.children):
+            if child is not self._pill:
+                child.remove()
+        self._live_assistant, self._live_text = None, ""
+        self._empty_state = self._last_kind = None
+        self._top_group, self._latest_group = None, None
+        self._sub_groups.clear()
+        self._call_block.clear()
+        self._buffered_end.clear()
+        self._last_sig, self._last_block, self._last_repeat = None, None, 1
+
+    def replay(self, history: list[dict[str, Any]], mode: str, max_messages: int = 200) -> None:
+        """Re-render a stored conversation as if it had just streamed: prompts,
+        prose, and one settled block per tool call. Markers omega injected for
+        the model (resume/interrupt notes) are skipped."""
+        shown = history[-max_messages:]
+        # Cut at a user turn so no tool result is shown without its call.
+        while shown and shown[0].get("role") != "user":
+            shown = shown[1:]
+        if len(shown) < len(history):
+            self.add_dim(f"… {len(history) - len(shown)} earlier messages not shown")
+        results = {str(m.get("tool_call_id", "")): str(m.get("content", ""))
+                   for m in shown if m.get("role") == "tool"}
+        for msg in shown:
+            role = msg.get("role")
+            if role == "user":
+                if str(msg.get("content", "")).startswith(session.INTERRUPTED):
+                    self.add_dim("interrupted")
+                elif not session.is_marker(msg):
+                    self.add_user_message(str(msg.get("content", "")), mode)
+            elif role == "assistant":
+                for call in msg.get("tool_calls") or []:
+                    fn = call.get("function") or {}
+                    name = str(fn.get("name", ""))
+                    try:
+                        args = json.loads(fn.get("arguments") or "{}")
+                    except json.JSONDecodeError:
+                        args = {}
+                    call_id = str(call.get("id", ""))
+                    result = " ".join(results.get(call_id, "").split())
+                    self.add_tool_start(events.ToolStart(
+                        call_id=call_id, name=name,
+                        args_preview=format.describe_call(name, args if isinstance(args, dict) else {})))
+                    self.add_tool_end(events.ToolEnd(
+                        call_id=call_id, name=name, result_preview=result[:120],
+                        duration_s=0.0, offloaded=False, result_chars=len(result),
+                        outcome=result[:120]))
+                if msg.get("content"):
+                    self.finalize_turn(str(msg["content"]))
+        self._stop_cursor()
 
     def jump_to_end(self) -> None:
         self.scroll_end(animate=False)

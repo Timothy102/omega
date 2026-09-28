@@ -321,3 +321,15 @@ async def test_compaction_ledger_says_so_when_dropped_range_has_no_tool_calls(mo
 
     assert note is not None
     assert "(no tool calls in this range)" in h[1]["content"]
+
+
+def test_mark_resumed_replaces_previous_marker():
+    history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hey"}]
+    session.mark_resumed(history)
+    session.mark_resumed(history)
+    markers = [m for m in history if str(m["content"]).startswith(session.RESUME_PREFIX)]
+    assert len(markers) == 1 and history[-1] is markers[0]
+    assert "2 messages" in history[-1]["content"]
+    empty: list = []
+    session.mark_resumed(empty)
+    assert empty == []

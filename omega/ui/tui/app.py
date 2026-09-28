@@ -476,12 +476,12 @@ class OmegaApp(App[None]):
         return self._sidebar_visible and not self._sidebar_fits()
 
     def _show_resumed(self) -> None:
-        hist = self.history
-        if hist and str(hist[-1].get("content", "")).startswith(session.RESUME_PREFIX):
-            hist = hist[:-1]
+        hist = [m for m in self.history if not session.is_marker(m)]
         turns = sum(1 for m in hist if m.get("role") == "user")
         ago = format.relative_age(time.time() - self.sess.updated) if self.sess.updated else ""
-        self.query_one(Transcript).add_resumed(self.sess.id, turns, len(hist), self.sess.cwd, ago)
+        transcript = self.query_one(Transcript)
+        transcript.replay(self.history, self.mode)
+        transcript.add_resumed(self.sess.id, turns, len(hist), self.sess.cwd, ago)
 
     def _refresh_header(self, *, force: bool = False) -> None:
         self.run_worker(self._load_header(force=force), exclusive=False, thread=False)
@@ -816,15 +816,15 @@ class OmegaApp(App[None]):
         self.mode = new_sess.mode
         self.history.clear()
         self.history.extend(new_sess.history)
+        session.mark_resumed(self.history)
         self.model_alias = new_sess.model_override
         self._usage = None
         self._usage_totals = {}
         self._last_model = None
         transcript = self.query_one(Transcript)
+        transcript.clear()
         transcript.set_session(new_sess.id)
-        turns = sum(1 for m in self.history if m.get("role") == "user")
-        ago = format.relative_age(time.time() - new_sess.updated) if new_sess.updated else ""
-        transcript.add_resumed(new_sess.id, turns, len(self.history), new_sess.cwd, ago)
+        self._show_resumed()
         self.query_one(Sidebar).session_tab.set_session(new_sess)
         self._apply_mode_style()
         self._refresh_status()
