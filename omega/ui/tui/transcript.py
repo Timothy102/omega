@@ -26,7 +26,7 @@ from textual.events import Click, Resize
 from textual.timer import Timer
 from textual.widgets import Static
 
-from ... import events, session
+from ... import events, session, trace
 from .. import format
 from . import theme
 from .status import SPINNER_FRAMES
@@ -280,6 +280,15 @@ class _EmptyState(Static):
             "/plan to plan[/dim]")
 
 
+def _stamp(when: float | None) -> str:
+    """`HH:MM` for today, with the date once the message is from another day."""
+    if when is None:
+        return time.strftime("%H:%M")
+    local = time.localtime(when)
+    same_day = time.strftime("%Y%m%d", local) == time.strftime("%Y%m%d")
+    return time.strftime("%H:%M" if same_day else "%b %d %H:%M", local)
+
+
 class _PromptBand(Static):
     """The turn-opening user-prompt row: an accent-coloured `›` and the text,
     flat on the page -- `add_user_message` builds the left/right-aligned text."""
@@ -402,7 +411,8 @@ class Transcript(VerticalScroll):
         self._buffered_end.clear()
         self._last_sig, self._last_block, self._last_repeat = None, None, 1
 
-    def replay(self, history: list[dict[str, Any]], mode: str, max_messages: int = 200) -> None:
+    def replay(self, history: list[dict[str, Any]], mode: str, ctx: trace.Replay | None = None,
+               max_messages: int = 200) -> None:
         """Re-render a stored conversation as if it had just streamed: prompts,
         prose, and one settled block per tool call. Markers omega injected for
         the model (resume/interrupt notes) are skipped."""
@@ -414,13 +424,20 @@ class Transcript(VerticalScroll):
             self.add_dim(f"… {len(history) - len(shown)} earlier messages not shown")
         results = {str(m.get("tool_call_id", "")): str(m.get("content", ""))
                    for m in shown if m.get("role") == "tool"}
+        ctx = ctx or trace.Replay()
+        # ponytail: turn numbers count every user-role message, markers included,
+        # matching how trace.append numbered them; a session whose stale resume
+        # marker was dropped by mark_resumed() can be off by one turn here.
+        turn = sum(1 for m in history[:len(history) - len(shown)] if m.get("role") == "user")
         for msg in shown:
             role = msg.get("role")
             if role == "user":
+                turn += 1
                 if str(msg.get("content", "")).startswith(session.INTERRUPTED):
                     self.add_dim("interrupted")
                 elif not session.is_marker(msg):
-                    self.add_user_message(str(msg.get("content", "")), mode)
+                    self.add_user_message(str(msg.get("content", "")), mode,
+                                          when=ctx.turn_started.get(turn))
             elif role == "assistant":
                 for call in msg.get("tool_calls") or []:
                     fn = call.get("function") or {}
@@ -434,7 +451,7 @@ class Transcript(VerticalScroll):
                     self.add_tool_start(events.ToolStart(
                         call_id=call_id, name=name,
                         args_preview=format.describe_call(name, args if isinstance(args, dict) else {})))
-                    self.add_tool_end(events.ToolEnd(
+                    self.add_tool_end(ctx.tool_ends.get(call_id) or events.ToolEnd(
                         call_id=call_id, name=name, result_preview=result[:120],
                         duration_s=0.0, offloaded=False, result_chars=len(result),
                         outcome=result[:120]))
@@ -566,7 +583,7 @@ class Transcript(VerticalScroll):
 
     # ---- turn text ------------------------------------------------------------
 
-    def add_user_message(self, text: str, mode: str) -> None:
+    def add_user_message(self, text: str, mode: str, when: float | None = None) -> None:
         self._hide_empty_state()
         self._ensure_gap("user")
         # `content_size` excludes this widget's own padding/border, unlike
@@ -574,7 +591,7 @@ class Transcript(VerticalScroll):
         width = self.content_size.width or 74
         left = (f"[bold $accent]›[/bold $accent] [bold]{format.esc(text)}[/bold]"
                 f"  [dim]{mode}[/dim]")
-        ts = time.strftime("%H:%M")
+        ts = _stamp(when)
         self._mount_widget(_PromptBand(format.right_align(left, f"[dim]{ts}[/dim]", width)))
 
     def _code_theme(self) -> str:

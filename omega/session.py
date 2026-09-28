@@ -23,6 +23,11 @@ def is_marker(msg: Message) -> bool:
             and str(msg.get("content", "")).startswith((RESUME_PREFIX, INTERRUPTED)))
 
 
+def cwd_mismatch_note(session_cwd: str) -> str:
+    return (f"note: this session was started in {session_cwd}; "
+            f"tools run in the current directory, {os.getcwd()}")
+
+
 def mark_resumed(history: list[Message]) -> None:
     """Tell the model it is mid-conversation. Any earlier resume note is
     dropped first so repeated resumes don't stack markers in the transcript."""

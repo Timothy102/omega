@@ -1219,13 +1219,34 @@ async def test_resumed_session_replays_conversation():
         {"role": "user", "content": session.INTERRUPTED},
     ]
     session.mark_resumed(sess.history)
+    from omega import trace
+    trace.append(sess.id, events.ModelUsed(alias="astra", model="m", provider="p"), turn=1)
+    trace.append(sess.id, events.ToolEnd(call_id="c1", name="bash", result_preview="1 failed",
+                                         duration_s=2.3, offloaded=False, outcome="→ 2.3s"), turn=1)
+    trace.append(sess.id, events.Usage(prompt_tokens=100, completion_tokens=10, used=110,
+                                       limit=1000), turn=1)
     app = tui.OmegaApp(FakeCfg(), sess, "build", sess.history)
     async with app.run_test() as pilot:
         await pilot.pause()
         blob = "\n".join(_texts(app.query_one(Transcript)))
     assert "fix the flaky test" in blob
     assert "pytest -q" in blob
+    assert "2.3s" in blob
     assert "races on a timer" in blob
     assert "interrupted" in blob
     assert "resumed" in blob
+    assert "was started in" not in blob
     assert session.RESUME_PREFIX not in blob
+    assert app._usage_totals["astra"]["prompt"] == 100
+    assert "astra: 100 in / 10 out" in app._cost_text()
+
+
+@pytest.mark.asyncio
+async def test_resumed_session_from_another_directory_says_so():
+    sess = session.Session.new(cwd="/somewhere/else")
+    sess.history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hey"}]
+    app = tui.OmegaApp(FakeCfg(), sess, "build", sess.history)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        blob = "\n".join(_texts(app.query_one(Transcript)))
+    assert "was started in /somewhere/else" in blob

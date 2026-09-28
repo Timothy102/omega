@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import os
 import time
 from pathlib import Path
 from typing import Any, cast
@@ -480,8 +481,15 @@ class OmegaApp(App[None]):
         turns = sum(1 for m in hist if m.get("role") == "user")
         ago = format.relative_age(time.time() - self.sess.updated) if self.sess.updated else ""
         transcript = self.query_one(Transcript)
-        transcript.replay(self.history, self.mode)
+        ctx = trace.replay_context(self.sess.id)
+        transcript.replay(self.history, self.mode, ctx)
         transcript.add_resumed(self.sess.id, turns, len(hist), self.sess.cwd, ago)
+        if self.sess.cwd != os.getcwd():
+            transcript.add_dim(session.cwd_mismatch_note(self.sess.cwd))
+        if ctx.usage_totals:
+            self._usage_totals = ctx.usage_totals
+        if ctx.last_model and self._last_model is None:
+            self._last_model = ctx.last_model
 
     def _refresh_header(self, *, force: bool = False) -> None:
         self.run_worker(self._load_header(force=force), exclusive=False, thread=False)

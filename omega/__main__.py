@@ -185,6 +185,8 @@ async def main() -> None:
 
     if resumed_note:
         console.print(f"[dim]{resumed_note}[/dim]")
+        if sess.cwd != os.getcwd():
+            console.print(f"[yellow]{session.cwd_mismatch_note(sess.cwd)}[/yellow]")
         plain.print_resume_tail(history)
 
     # No prompt on argv and stdin isn't a terminal: read it from there, so

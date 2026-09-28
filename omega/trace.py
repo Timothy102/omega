@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, dataclass, field, is_dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,42 @@ def append(session_id: str, ev: events.Event, turn: int) -> None:
             f.write(json.dumps(line) + "\n")
     except Exception:
         pass
+
+
+@dataclass
+class Replay:
+    """What a UI needs from the trace to re-render a stored session faithfully:
+    when each turn started, how each tool call ended (real duration/outcome),
+    and the token totals per model so `/cost` survives a resume."""
+    turn_started: dict[int, float] = field(default_factory=dict)
+    tool_ends: dict[str, events.ToolEnd] = field(default_factory=dict)
+    usage_totals: dict[str, dict[str, int]] = field(default_factory=dict)
+    last_model: tuple[str | None, str] | None = None
+
+
+def replay_context(session_id: str) -> Replay:
+    out = Replay()
+    end_fields = events.ToolEnd.__dataclass_fields__
+    for row in _read(session_id):
+        out.turn_started.setdefault(int(row.get("turn", 0)), float(row.get("t", 0)))
+        kind = row.get("type")
+        if kind == "ToolEnd":
+            try:
+                out.tool_ends[str(row["call_id"])] = events.ToolEnd(
+                    **{k: row[k] for k in end_fields if k in row})
+            except (KeyError, TypeError):
+                continue
+        elif kind == "ModelUsed":
+            out.last_model = (row.get("alias"), str(row.get("model", "?")))
+        elif kind == "Usage":
+            alias = (out.last_model[0] or out.last_model[1]) if out.last_model else "?"
+            totals = out.usage_totals.setdefault(
+                alias, {"prompt": 0, "completion": 0, "cache_read": 0, "cache_write": 0})
+            totals["prompt"] += int(row.get("prompt_tokens", 0))
+            totals["completion"] += int(row.get("completion_tokens", 0))
+            totals["cache_read"] += int(row.get("cache_read", 0))
+            totals["cache_write"] += int(row.get("cache_write", 0))
+    return out
 
 
 def _read(session_id: str) -> list[dict[str, Any]]:
