@@ -131,3 +131,11 @@ async def test_a_stored_session_shows_the_same_activity(app):
         app.transcript.replay(history, trace.Replay())
         await pilot.pause(0.2)
         assert [len(a.calls) for a in app.query(Activity)] == [1]
+
+
+async def test_the_rail_gives_way_in_a_narrow_window(app):
+    async with app.run_test(size=(140, 40)) as pilot:
+        assert app.query_one("#rail").display
+        await pilot.resize_terminal(80, 30)
+        await pilot.pause()
+        assert not app.query_one("#rail").display

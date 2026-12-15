@@ -130,12 +130,13 @@ class OmegaApp(App[None]):
 
     # ---- layout ------------------------------------------------------------
 
-    def on_resize(self, _event: Resize) -> None:
-        self._layout()
+    def on_resize(self, event: Resize) -> None:
+        self._layout(event.size.width)  # self.size is still the old one here
 
-    def _layout(self) -> None:
+    def _layout(self, width: int | None = None) -> None:
+        width = self.size.width if width is None else width
         for panel, wanted in (("rail", True), ("details", False)):
-            show = bool(self._prefs.get(panel, wanted)) and self.size.width >= _MIN_WIDTH[panel]
+            show = bool(self._prefs.get(panel, wanted)) and width >= _MIN_WIDTH[panel]
             self.query_one(f"#{panel}").display = show
 
     def action_panel(self, panel: str) -> None:
