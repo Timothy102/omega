@@ -97,8 +97,8 @@ def _edits(group: list[events.ToolStart], ends: dict[str, events.ToolEnd]) -> st
         row = files.setdefault(path_of(call), [0, 0])
         row[0], row[1] = row[0] + added, row[1] + removed
     shown = [
-        f"[not dim]{_name(p)}[/]" + (f" [not dim green]+{a}[/]" if a else "")
-        + (f" [not dim red]−{r}[/]" if r else "")
+        f"[not dim]{_name(p)}[/]" + (f" [not dim $success]+{a}[/]" if a else "")
+        + (f" [not dim $error]−{r}[/]" if r else "")
         for p, (a, r) in list(files.items())[:3]]
     return ", ".join(shown) + (f" and {len(files) - 3} more" if len(files) > 3 else "")
 
@@ -137,13 +137,13 @@ class Call(Row):
         self.paint()
 
     def paint(self) -> None:
-        mark = (f"[$accent]{spinner()}[/]" if self.end is None else "[red]✗[/]" if failed(self.end) else "[dim]·[/]")
+        mark = (f"[$accent]{spinner()}[/]" if self.end is None else "[$error]✗[/]" if failed(self.end) else "[dim]·[/]")
         outcome = self.end.outcome.removeprefix("→ ").splitlines()[0] if self.end and self.end.outcome else ""
         detail = target(self.start)
         head = detail if self.open else " ".join(detail.split())
         lines = [f"{mark} {format.esc(format.display_name(self.start.name))} [dim]{format.esc(head)}[/]"]
         if failed(self.end):
-            lines.append(f"    [red]{format.esc(outcome)}[/]")
+            lines.append(f"    [$error]{format.esc(outcome)}[/]")
         elif outcome:
             lines[0] += f"  [dim]— {format.esc(outcome)}[/]"
         if self.open and self.end is not None:
@@ -247,7 +247,7 @@ class Activity(Vertical):
     def _agent_line(self) -> str:
         assert self.agent is not None
         mark = (f"[$accent]{spinner()}[/]" if self.running else
-                "[green]✓[/]" if self.done and self.done.ok else "[red]✗[/]")
+                "[$success]✓[/]" if self.done and self.done.ok else "[$error]✗[/]")
         who = " ".join(filter(None, (self.agent.tier, self.agent.model)))
         steps = f" · {format._plural(len(self.calls), 'step')}" if self.calls else ""
         doing = f" · {format.esc(self.current())}" if self.running and self.current() else ""
@@ -261,4 +261,4 @@ class Activity(Vertical):
 
     def _failures(self) -> str:
         n = sum(failed(e) for e in self.ends.values())
-        return f" [red]· {n} failed[/]" if n else ""
+        return f" [$error]· {n} failed[/]" if n else ""

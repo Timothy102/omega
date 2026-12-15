@@ -46,10 +46,14 @@ class Rail(Vertical):
             super().__init__()
             self.session_id = session_id
 
+    def __init__(self, *, id: str | None = None) -> None:
+        super().__init__(id=id)
+        self._sessions = VerticalScroll(id="sessions")
+
     def compose(self) -> ComposeResult:
         yield Row(" [$accent]+[/] New session  [dim]ctrl+n[/]", lambda: self._open(None))
         yield Static("", id="agents", classes="title")
-        yield VerticalScroll(id="sessions")
+        yield self._sessions
 
     def on_mount(self) -> None:
         self.set_interval(0.2, self._paint_agents)
@@ -69,7 +73,9 @@ class Rail(Vertical):
         rows = [s for s in await asyncio.to_thread(session.all_sessions) if s.cwd == current.cwd][:_SHOWN]
         if current.history and current.id not in {s.id for s in rows}:
             rows.insert(0, current)
-        listing = self.query_one("#sessions", VerticalScroll)
+        listing = self._sessions
+        if not listing.is_mounted:  # the app asks again once it is
+            return
         async with listing.batch():
             await listing.remove_children()
             for name, group in groupby(rows, key=lambda s: _when(s.updated)):

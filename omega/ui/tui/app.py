@@ -85,6 +85,7 @@ class OmegaApp(App[None]):
         inbox.ON_PUSH = self._on_inbox
         self._show_session()
         self._layout()
+        self.call_after_refresh(self.refresh_panels)  # now every panel exists
         self.run_worker(self._index_files, thread=True)
         self.run_worker(mcp.ensure_loaded())  # so the first search does not wait for it
 
