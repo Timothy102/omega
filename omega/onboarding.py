@@ -190,9 +190,7 @@ async def run_plain() -> None:
     print("\nrunning a test turn...")
     try:
         cfg = config.load()
-        text = await loop.run_agent(cfg, "main", loop.BUILD_SYSTEM,
-                                    [{"role": "user", "content": PROBE_PROMPT}])
-        print(text)
+        print(await loop.ask(cfg, PROBE_PROMPT))
     except Exception as e:
         print(f"test turn failed ({type(e).__name__}: {e}) -- config is saved; check the key and retry.")
 

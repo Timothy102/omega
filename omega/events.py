@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
@@ -11,6 +12,18 @@ class Option(TypedDict, total=False):
 @dataclass(frozen=True)
 class TextDelta:
     text: str
+
+
+@dataclass(frozen=True)
+class ThinkingDelta:
+    text: str
+
+
+@dataclass(frozen=True)
+class Delivered:
+    """The agent picked up a queued message: the user's, or a finished job's."""
+    text: str
+    source: str
 
 
 @dataclass(frozen=True)
@@ -57,12 +70,14 @@ class SubagentSpawned:
     subagent_id: str
     tier: str
     task_preview: str
+    model: str = ""
 
 
 @dataclass(frozen=True)
 class SubagentDone:
     subagent_id: str
     summary_preview: str
+    ok: bool = True
 
 
 @dataclass(frozen=True)
@@ -83,6 +98,8 @@ class Usage:
     limit: int
     cache_read: int = 0
     cache_write: int = 0
+    subagent_id: str | None = None
+    alias: str | None = None
 
 
 @dataclass(frozen=True)
@@ -97,11 +114,12 @@ class ModelUsed:
     alias: str | None
     model: str
     provider: str
+    subagent_id: str | None = None
 
 
 @dataclass(frozen=True)
 class Phase:
-    state: Literal["waiting", "thinking", "streaming", "tools", "idle"]
+    state: Literal["waiting", "thinking", "streaming", "tools", "verifying", "idle"]
 
 
 @dataclass(frozen=True)
@@ -140,6 +158,8 @@ class RetryBlocked:
     attempts: int
 
 
-Event = (TextDelta | ToolStart | ToolEnd | Compacted | MemoryWrite |
+Event = (TextDelta | ThinkingDelta | Delivered | ToolStart | ToolEnd | Compacted | MemoryWrite |
          MemoryConsolidated | SubagentSpawned | SubagentDone | Error | Done | Usage | ModelUsed | Phase |
          Fallback | Checkpoint | Verified | JobStarted | JobFinished | RetryBlocked)
+
+Emit = Callable[[Event], None]

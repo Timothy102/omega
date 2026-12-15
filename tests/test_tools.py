@@ -128,3 +128,52 @@ async def test_concurrent_asks_for_the_same_rule_prompt_only_once():
     )
 
     assert len(prompted) == 1
+
+
+# ---- what models get wrong, and what they should hear back -------------------
+
+
+async def test_wrong_arguments_are_answered_with_the_signature():
+    result = await tools.run(call("call_tool", arguments={}))
+    assert "missing name" in result and "name: string" in result
+
+
+async def test_a_list_sent_as_a_json_string_is_decoded():
+    from omega.tools.catalog import _as_declared
+    entry = tools.ToolEntry(lambda: "", None, False, True, {"function": {"parameters": {
+        "properties": {"ids": {"type": "array"}, "title": {"type": "string"}}}}})
+    assert _as_declared({"ids": "[1, 2]", "title": "[draft]"}, entry) == {"ids": [1, 2], "title": "[draft]"}
+
+
+async def test_a_near_miss_edit_shows_the_closest_lines(tmp_path):
+    f = tmp_path / "a.py"
+    f.write_text("def total(items):   \n    return sum(items)\n")
+    assert "edited" in await tools.run(call("edit", path=str(f), old="def total(items):\n    return sum(items)",
+                                            new="def total(xs):\n    return sum(xs)"))
+    miss = await tools.run(call("edit", path=str(f), old="    return sum(ys)", new="x"))
+    assert "return sum(xs)" in miss
+
+
+async def test_timed_out_command_keeps_its_output():
+    result = await tools.run(call("bash", command="echo progress; sleep 5", timeout=1))
+    assert "progress" in result and "timed out" in result
+
+
+def test_only_looks_is_an_allowlist():
+    from omega.permissions import only_looks
+    for ok in ("git log --oneline -5 | head", "rg foo src && ls -la", "gh pr diff 12", "cat a 2>/dev/null",
+               "git -C /tmp/x status", "sed -n 1,20p f.py", "find . -name '*.py'"):
+        assert only_looks(ok), ok
+    for bad in ("echo hi > f", "git push", "git log; rm -rf x", "cat $(rm x)", "find . -delete", "python x.py",
+                "ls & rm x", "git diff --output=f", "sort -o f f", "gh pr merge 1", "rg --pre sh x", "git branch -D x",
+                "sed -i s/a/b/ f", "ls\nrm x", "(rm x)", "FOO=1 rm x", "sed -n 1,2p f -i"):
+        assert not only_looks(bad), bad
+
+
+def test_risky_mcp_tools_ask_and_the_rest_do_not():
+    from omega.permissions import ALLOW, ASK, decide
+    for name, verdict in (("mcp__linear__list_issues", ALLOW), ("mcp__linear__save_issue", ALLOW),
+                          ("mcp__notion__notion-search", ALLOW), ("mcp__slack__slack_send_message", ASK),
+                          ("mcp__linear__delete_comment", ASK), ("mcp__supabase__execute_sql", ASK),
+                          ("mcp__axiosm__send_bulk", ASK), ("mcp__linear__get_diff", ALLOW)):
+        assert decide("call_tool", {"name": name})[0] == verdict, name

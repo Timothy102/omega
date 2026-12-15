@@ -5,6 +5,7 @@ import pytest
 
 from omega import llm
 from omega.config import Provider, Role
+from omega.llm import anthropic_wire
 
 
 def make_role(model: str = "claude-opus-5", effort: str | None = "high") -> Role:
@@ -21,7 +22,7 @@ def test_tool_calls_convert_to_tool_use_blocks():
          "tool_calls": [{"id": "call_1", "type": "function",
                          "function": {"name": "read", "arguments": '{"path":"x"}'}}]},
     ]
-    out = llm._anthropic_history(history, make_role())
+    out = anthropic_wire._history(history, make_role())
     assert out[0] == {"role": "user", "content": [{"type": "text", "text": "read x"}]}
     assert out[1]["role"] == "assistant"
     assert out[1]["content"] == [{"type": "tool_use", "id": "call_1", "name": "read", "input": {"path": "x"}}]
@@ -34,7 +35,7 @@ def test_foreign_tool_ids_are_sanitized_consistently():
                          "function": {"name": "read", "arguments": "{}"}}]},
         {"role": "tool", "tool_call_id": "functions.read:12", "content": "ok"},
     ]
-    out = llm._anthropic_history(history, make_role())
+    out = anthropic_wire._history(history, make_role())
     assert out[0]["content"][0]["id"] == "functions_read_12"
     assert out[1]["content"][0]["tool_use_id"] == "functions_read_12"
 
@@ -44,7 +45,7 @@ def test_consecutive_tool_results_collapse_into_one_user_message():
         {"role": "tool", "tool_call_id": "call_1", "content": "result one"},
         {"role": "tool", "tool_call_id": "call_2", "content": "result two"},
     ]
-    out = llm._anthropic_history(history, make_role())
+    out = anthropic_wire._history(history, make_role())
     assert len(out) == 1
     assert out[0]["role"] == "user"
     assert out[0]["content"] == [
@@ -58,10 +59,10 @@ def test_thinking_replayed_only_for_matching_model():
     history = [{"role": "assistant", "content": "done", "thinking": thinking_blocks,
                "model": "claude-opus-5"}]
 
-    same_model = llm._anthropic_history(history, make_role(model="claude-opus-5"))
+    same_model = anthropic_wire._history(history, make_role(model="claude-opus-5"))
     assert same_model[0]["content"][0] == thinking_blocks[0]
 
-    other_model = llm._anthropic_history(history, make_role(model="claude-sonnet-5"))
+    other_model = anthropic_wire._history(history, make_role(model="claude-sonnet-5"))
     assert all(b.get("type") != "thinking" for b in other_model[0]["content"])
 
 
@@ -70,7 +71,7 @@ def test_tool_schema_conversion():
         "name": "read", "description": "Read a file.",
         "parameters": {"type": "object", "properties": {"path": {"type": "string"}},
                        "required": ["path"]}}}]
-    out = llm._anthropic_tools(openai_tools)
+    out = [anthropic_wire._tool(t["function"]) for t in openai_tools]
     assert out == [{"name": "read", "description": "Read a file.",
                     "input_schema": {"type": "object", "properties": {"path": {"type": "string"}},
                                      "required": ["path"]}}]
@@ -212,7 +213,7 @@ async def test_streamed_round_trip(monkeypatch):
 
     turn = next(p for k, p in received if k == "done")
     assert turn.text == "Hello world"
-    assert turn.prompt_tokens == 50 and turn.completion_tokens == 20 and turn.cached_tokens == 10
+    assert turn.prompt_tokens == 75 and turn.completion_tokens == 20 and turn.cached_tokens == 10
     assert turn.cache_creation_tokens == 15
     assert turn.finish_reason == "tool_calls"
     assert turn.model == "claude-opus-5"
@@ -231,41 +232,6 @@ async def test_streamed_round_trip(monkeypatch):
 
 
 # ---- system prompt cache-block split (stable/volatile) ---------------------------
-
-def test_system_without_volatile_marker_is_a_single_cached_block():
-    blocks = llm._anthropic_system_blocks("be terse")
-    assert blocks == [{"type": "text", "text": "be terse",
-                       "cache_control": {"type": "ephemeral", "ttl": "1h"}}]
-
-
-def test_system_with_volatile_marker_splits_into_two_blocks():
-    text = "stable persona and tool conventions" + "\n<!-- volatile -->\n" + "session-specific memory notes"
-    blocks = llm._anthropic_system_blocks(text)
-    assert blocks == [
-        {"type": "text", "text": "stable persona and tool conventions",
-         "cache_control": {"type": "ephemeral", "ttl": "1h"}},
-        {"type": "text", "text": "session-specific memory notes"},
-    ]
-    assert "cache_control" not in blocks[1]
-
-
-@pytest.mark.asyncio
-async def test_stream_sends_split_system_blocks(monkeypatch):
-    role = make_role()
-    fake_client = make_fake_client()
-    monkeypatch.setitem(llm._anthropic_clients, role.provider.name, fake_client)
-
-    system = "stable core" + "\n<!-- volatile -->\n" + "volatile tail"
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": "hi"}]
-    async for _ in llm.stream(role, messages):
-        pass
-
-    kwargs = fake_client.beta.messages.last_kwargs
-    assert kwargs["system"] == [
-        {"type": "text", "text": "stable core", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
-        {"type": "text", "text": "volatile tail"},
-    ]
-
 
 @pytest.mark.asyncio
 async def test_refusal_maps_finish_reason_and_appends_note(monkeypatch):

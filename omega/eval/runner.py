@@ -109,7 +109,6 @@ async def run_one(cfg: Config, task: Task, label: str, role: Role, ws: Workspace
     Consumes `loop.run_agent` exactly as the CLI does -- `--yolo` semantics
     (no CONFIRM/ASK_USER), events collected via `emit` instead of rendered."""
     system, tool_names = loop.MODES[task.mode]
-    system = f"{system}\n{loop.UNTRUSTED_NOTE}"
     schemas = tools.schemas(tool_names)
     history: list[Message] = [{"role": "user", "content": task.prompt}]
     initial_history = list(history)
@@ -134,8 +133,7 @@ async def run_one(cfg: Config, task: Task, label: str, role: Role, ws: Workspace
         os.chdir(ws.path)
         try:
             result_text = await asyncio.wait_for(
-                loop.run_agent(cfg, "main" if task.mode == "build" else "plan",
-                               system, history, tool_names, emit=collected.append, role=role),
+                loop.Agent(cfg, role, system, history, tool_names, collected.append).run(),
                 timeout=task.timeout_s)
         except TimeoutError:
             error = f"timed out after {task.timeout_s}s"
@@ -163,14 +161,13 @@ async def run_one(cfg: Config, task: Task, label: str, role: Role, ws: Workspace
     usage_events = [ev for ev in collected if isinstance(ev, events.Usage)]
     tokens_in = sum(ev.prompt_tokens for ev in usage_events)
     tokens_out = sum(ev.completion_tokens for ev in usage_events)
-    cache_total = sum(getattr(ev, "cached_tokens", None) or getattr(ev, "cache_read", None) or 0
-                      for ev in usage_events)
+    cache_total = sum(ev.cache_read for ev in usage_events)
     cache_hit_ratio = (cache_total / tokens_in) if tokens_in else None
     manifest = build_manifest(collected, system, schemas, initial_history, history)
 
     return RunResult(task=task.name, model=label, repeat=repeat, passed=passed, turns=turns,
                      tool_calls=tool_calls, tokens_in=tokens_in, tokens_out=tokens_out,
-                     cost_usd=estimate_cost(label, tokens_in, tokens_out),
+                     cost_usd=estimate_cost(label, tokens_in, tokens_out, cache_total),
                      wall_time_s=wall_time_s, cache_hit_ratio=cache_hit_ratio,
                      error=error, check_output=check_output, manifest=manifest)
 

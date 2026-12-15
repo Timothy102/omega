@@ -31,7 +31,7 @@ import sys
 import time
 from typing import Any
 
-from .. import config, events, loop, session, tasks, tools
+from .. import config, events, inbox, llm, loop, session, tasks, tools
 from ..session import Message
 from ..ui import format
 
@@ -96,7 +96,7 @@ class Worker:
         except asyncio.CancelledError:
             interrupted = True
         except Exception as e:
-            self.emit(events.Error(message=f"{type(e).__name__}: {e}"))
+            self.emit(events.Error(message=llm.explain(e)))
         finally:
             try:
                 self.sess.close_turn(self.history, self.mode, interrupted)
@@ -109,7 +109,7 @@ class Worker:
         kind = cmd.get("cmd")
         if kind == "prompt":
             if self._turn_task is not None and not self._turn_task.done():
-                self._emit_line({"type": "error", "message": "a turn is already running"})
+                inbox.push(str(cmd.get("text", "")))
             else:
                 self._turn_task = asyncio.create_task(self._run_turn(str(cmd.get("text", ""))))
         elif kind == "answer":
@@ -125,7 +125,7 @@ class Worker:
             self.model = cmd.get("model") or None
         elif kind == "jobs":
             self._emit_line({"type": "jobs", "request_id": cmd.get("request_id"),
-                             "jobs": tools.list_jobs()})
+                             "jobs": tools.shell.list_jobs()})
         elif kind == "shutdown":
             if self._turn_task is not None:
                 self._turn_task.cancel()

@@ -250,13 +250,12 @@ def imported_from_claude_code() -> dict[str, dict[str, Any]]:
     """Servers omega's own mcp.discover() picked up from ~/.claude.json and
     installed plugins, formatted for display -- names and shapes only, no
     tokens or header values."""
-    return {name: _sanitized(cfg) for name, cfg in mcp.discover(include_omega=False).items()}
+    return {name: _sanitized(cfg) for name, cfg in mcp.discover().items()}
 
 
 def overview() -> list[dict[str, Any]]:
-    """One row per server: what omega has configured, what the catalog offers
-    that isn't configured yet, and what Claude Code has that isn't either --
-    the shared data behind `omega connections` and the setup page's Tools step."""
+    """One row per server omega can reach or the catalog offers: the data
+    behind `omega connections` and the setup page's Tools step."""
     configured = mcp.status()
     raw = config.mcp_config()
     rows: list[dict[str, Any]] = []
@@ -264,21 +263,16 @@ def overview() -> list[dict[str, Any]]:
         cat = CATALOG.get(raw.get(name, {}).get("catalog", ""))
         rows.append({
             "name": name, "state": st.state, "tools": st.tools,
-            "auth": cat.auth if cat else None, "source": "config",
+            "auth": cat.auth if cat else None, "source": st.source,
             "last_used": st.last_used, "category": cat.category if cat else None,
             "verified": cat.verified if cat else None, "error": st.error,
         })
 
     known = set(configured)
-    claude_only = {n for n in imported_from_claude_code() if n not in known}
     for key, i in sorted(CATALOG.items()):
-        if key in known or key in claude_only:
+        if key in known:
             continue
         rows.append({"name": key, "state": "available", "tools": 0, "auth": i.auth,
                     "source": "catalog", "last_used": None, "category": i.category,
                     "verified": i.verified, "error": None})
-    for name in sorted(claude_only):
-        rows.append({"name": name, "state": "found", "tools": 0, "auth": None,
-                    "source": "claude-code", "last_used": None, "category": None,
-                    "verified": None, "error": None})
     return rows

@@ -199,7 +199,7 @@ def api_connections_add(body: Body) -> Body:
     if body.get("source") == "claude-code":
         # Never round-trip a real secret through the browser: read the
         # unredacted spec server-side and write it straight into omega's config.
-        raw = mcp.discover(include_omega=False)
+        raw = mcp.discover()
         found = raw.get(name)
         if found is None:
             return {"error": f"{name!r} not found in Claude Code's config"}
@@ -326,12 +326,7 @@ def api_agent(body: Body) -> Body:
         if isinstance(ev, events.ToolStart):
             calls.append(ev.name)
     async def go() -> str:
-        cfg = config.load()
-        history: list[Body] = [{"role": "user", "content": PROBE_PROMPT}]
-        text = await loop.run_agent(cfg, "main",
-                                    loop.BUILD_SYSTEM, history,
-                                    emit=emit)
-        return text
+        return await loop.ask(config.load(), PROBE_PROMPT, emit)
     try:
         return {"ok": True, "text": asyncio.run(go()), "tools": calls}
     except Exception as e:

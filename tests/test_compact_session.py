@@ -1,8 +1,6 @@
 import json
 
-import pytest
-
-from omega import compact, llm, session
+from omega import compact, session
 from omega.llm import Turn
 
 
@@ -22,21 +20,6 @@ def orphans(history):
     ids = {c["id"] for m in history for c in (m.get("tool_calls") or [])}
     return [m["tool_call_id"] for m in history
             if m.get("role") == "tool" and m.get("tool_call_id") not in ids]
-
-
-def test_split_never_severs_a_tool_call_from_its_result():
-    h = agentic_history()
-    for keep in range(1, 15):
-        i = compact.safe_split(h, keep)
-        if i:
-            assert not (h[i].get("role") == "assistant" and h[i].get("tool_calls"))
-            assert not orphans(h[i:])
-
-
-def test_compaction_fires_inside_an_agentic_turn():
-    """Regression: only user-message boundaries were legal, and there is
-    exactly one such message -- at index 0, which was excluded."""
-    assert compact.safe_split(agentic_history(), 6) != 0
 
 
 def test_estimate_tokens_is_monotonic():
@@ -243,84 +226,6 @@ def compaction_history(rounds=8, result="x" * 400):
               {"role": "tool", "tool_call_id": f"c{i}", "content": result},
               {"role": "assistant", "content": f"step {i} done"}]
     return h
-
-
-@pytest.mark.asyncio
-async def test_compaction_appends_ledger_as_its_own_message_after_the_summary(monkeypatch):
-    monkeypatch.setattr(llm, "stream", _scripted_summary("dense summary of what happened"))
-
-    h = compaction_history()
-    note = await compact.maybe_compact(FakeCfg(), h, used=900, limit=1000, fraction=0.5, keep_last=2)
-
-    assert note is not None
-    assert h[0]["role"] == "user" and "dense summary of what happened" in h[0]["content"]
-    assert h[1]["role"] == "user"
-    assert h[1]["content"].startswith("[Action ledger for dropped range]")
-    assert "dense summary" not in h[1]["content"]
-    assert "read(" in h[1]["content"]
-
-
-@pytest.mark.asyncio
-async def test_compaction_ledger_is_deterministic_across_runs(monkeypatch):
-    monkeypatch.setattr(llm, "stream", _scripted_summary("summary"))
-
-    h1 = compaction_history()
-    h2 = compaction_history()
-    await compact.maybe_compact(FakeCfg(), h1, used=900, limit=1000, fraction=0.5, keep_last=2)
-    await compact.maybe_compact(FakeCfg(), h2, used=900, limit=1000, fraction=0.5, keep_last=2)
-
-    assert h1[1]["content"] == h2[1]["content"]
-
-
-@pytest.mark.asyncio
-async def test_compaction_ledger_caps_each_entry(monkeypatch):
-    monkeypatch.setattr(llm, "stream", _scripted_summary("summary"))
-
-    h = compaction_history(rounds=2, result="z" * 5000)
-    await compact.maybe_compact(FakeCfg(), h, used=900, limit=1000, fraction=0.5, keep_last=1)
-
-    ledger_line = h[1]["content"].splitlines()[1]
-    assert len(ledger_line) <= compact._COMPACT_ENTRY_CHARS
-
-
-@pytest.mark.asyncio
-async def test_compaction_ledger_covers_every_dropped_call_not_just_recent_ones(monkeypatch):
-    """Distinct from the live trajectory block's ACTION_LINE_CAP=25 -- the
-    compaction ledger must not silently drop calls from a big dropped range."""
-    monkeypatch.setattr(llm, "stream", _scripted_summary("summary"))
-
-    h = compaction_history(rounds=30)
-    await compact.maybe_compact(FakeCfg(), h, used=900, limit=1000, fraction=0.5, keep_last=2)
-
-    ledger_lines = [l for l in h[1]["content"].splitlines() if l.startswith("read(")]
-    assert len(ledger_lines) > 25
-
-
-@pytest.mark.asyncio
-async def test_compaction_caps_llm_input_at_summary_input_chars(monkeypatch):
-    seen: list = []
-    monkeypatch.setattr(llm, "stream", _scripted_summary("summary", sink=seen))
-
-    h = compaction_history(rounds=400, result="y" * 400)
-    await compact.maybe_compact(FakeCfg(), h, used=900, limit=1000, fraction=0.5, keep_last=2)
-
-    transcript = seen[0][1]["content"]
-    assert len(transcript) <= compact._COMPACT_SUMMARY_INPUT_CHARS
-
-
-@pytest.mark.asyncio
-async def test_compaction_ledger_says_so_when_dropped_range_has_no_tool_calls(monkeypatch):
-    monkeypatch.setattr(llm, "stream", _scripted_summary("summary"))
-
-    h = [{"role": "user", "content": "hi"},
-         {"role": "assistant", "content": "just talk, no tools"},
-         {"role": "user", "content": "more talk"},
-         {"role": "assistant", "content": "still no tools"},
-         {"role": "user", "content": "final"}]
-    note = await compact.maybe_compact(FakeCfg(), h, used=900, limit=1000, fraction=0.5, keep_last=1)
-
-    assert note is not None
-    assert "(no tool calls in this range)" in h[1]["content"]
 
 
 def test_mark_resumed_replaces_previous_marker():

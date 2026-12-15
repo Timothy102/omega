@@ -162,7 +162,7 @@ async def main() -> None:
 
     if use_mcp:
         with console.status("[dim]connecting MCP servers…[/dim]"):
-            for name, status in (await mcp.load(only=set(config.mcp_names()))).items():
+            for name, status in (await mcp.load()).items():
                 console.print(f"[dim]  {name}: {status}[/dim]")
 
     if sess is None:

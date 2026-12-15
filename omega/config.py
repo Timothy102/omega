@@ -266,23 +266,18 @@ def load() -> Config:
         if "alias" in r:
             roles[name] = cfg.model(r["alias"])
         else:
-            roles[name] = Role(r["model"], providers[r["provider"]], r.get("context", 128000), r.get("effort"))
+            known = next((a for a, m in models.items() if m.model == r["model"]), None)
+            roles[name] = Role(r["model"], providers[r["provider"]], r.get("context", 128000),
+                               r.get("effort"), known)
     cfg.roles = roles
     return cfg
 
 
-def mcp_names() -> list[str]:
-    if not CONFIG_PATH.exists():
-        return []
-    import json as _json
-    return list(_json.loads(_strip_jsonc(CONFIG_PATH.read_text())).get("mcp", {}))
-
-
 def mcp_config() -> dict[str, dict[str, Any]]:
-    """The omega-owned "mcp" block as written on disk -- unlike mcp.discover(),
-    this never mixes in Claude Code's servers, so the connections manager can
-    tell "configured in omega" apart from "merely importable"."""
-    if not CONFIG_PATH.exists():
-        return {}
-    raw: dict[str, Any] = json.loads(_strip_jsonc(CONFIG_PATH.read_text())).get("mcp", {})
-    return raw
+    """omega's own "mcp" block; `mcp.servers()` adds Claude Code's."""
+    return dict(_json_or_default().get("mcp") or {})
+
+
+def mcp_import() -> bool:
+    """`"mcpImport": false` limits omega to the servers in its own config."""
+    return bool(_json_or_default().get("mcpImport", True))

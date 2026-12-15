@@ -66,13 +66,3 @@ def test_imported_from_claude_code_redacts_inline_header_tokens(monkeypatch):
     assert "***" in out["linear"]["args"]
 
 
-def test_imported_from_claude_code_uses_claude_only_view(monkeypatch):
-    """include_omega=False must be what's passed -- otherwise omega's own servers
-    would masquerade as "found in Claude Code"."""
-    seen = {}
-    def fake_discover(include_omega=True):
-        seen["include_omega"] = include_omega
-        return {}
-    monkeypatch.setattr(integrations.mcp, "discover", fake_discover)
-    integrations.imported_from_claude_code()
-    assert seen["include_omega"] is False

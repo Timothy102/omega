@@ -762,8 +762,7 @@ class OmegaApp(App[None]):
 
     async def _force_compact(self) -> None:
         transcript = self.query_one(Transcript)
-        limit = self._context_limit()
-        note = await compact.maybe_compact(self.cfg, self.history, used=limit, limit=limit)
+        note = await compact.compact(self.cfg, self.history)
         transcript.add_dim(note or "nothing to compact")
 
     async def _undo(self, steps: int) -> None:

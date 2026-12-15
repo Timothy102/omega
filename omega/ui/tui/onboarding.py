@@ -313,8 +313,7 @@ class ProveScreen(WizardScreen):
 
         try:
             cfg = config.load()
-            history: list[dict[str, Any]] = [{"role": "user", "content": onboarding.PROBE_PROMPT}]
-            await loop.run_agent(cfg, "main", loop.BUILD_SYSTEM, history, emit=emit)
+            await loop.ask(cfg, onboarding.PROBE_PROMPT, emit)
             elapsed = time.monotonic() - started
             spinner.stop(f"[green]✓ working — {tool_calls} tool calls · "
                         f"{tokens_used} tokens · {elapsed:.0f}s[/green]")

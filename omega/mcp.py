@@ -1,20 +1,32 @@
 import asyncio
+import base64
+import contextlib
 import json
+import logging
 import os
 import re
 import shutil
 import tempfile
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TextIO
 
-from mcp import ClientSession, StdioServerParameters
+import httpx
+from mcp import ClientSession, McpError, StdioServerParameters
+from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
-from mcp.types import TextContent
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
+from mcp.types import CallToolResult, EmbeddedResource, ImageContent, TextContent, TextResourceContents
 from mcp.types import Tool as McpTool
 
-from . import config, tools
+from . import artifacts, config, mcp_auth, mcp_sources, permissions, tools
+
+# The SDK logs full tracebacks for an ordinary "not signed in yet", straight
+# over whatever the TUI is drawing.
+logging.getLogger("mcp").setLevel(logging.CRITICAL)
 
 SERVERS: dict[str, "Server"] = {}
 LAST_USED: dict[str, float] = {}
@@ -22,127 +34,52 @@ LAST_USED: dict[str, float] = {}
 # disconnect()/remove() clean those entries back out.
 _REGISTERED: dict[str, list[str]] = {}
 
-# Pinned: an unpinned `npx -y mcp-remote` executes whatever npm serves as
-# latest, on every single run.
-MCP_REMOTE_VERSION = "0.8.1"
 CALL_TIMEOUT = 120
+
+# Tool schemas from the last successful connect, keyed by server identity.
+# With thirty servers available, searching them must not mean starting them:
+# `find_tools` reads this, and a server only connects when one of its tools is
+# actually called.
+CACHE = Path.home() / ".omega" / "mcp-tools.json"
 
 # How long an explicit `connect()` (a user sitting at a browser, doing OAuth)
 # waits before giving up; lazy background loading uses a much shorter budget
 # since nobody is there to click "authorize".
-AUTH_TIMEOUT = 90.0
+AUTH_TIMEOUT = 300.0
 LAZY_TIMEOUT = 20.0
 POLL_INTERVAL = 1.0
 AUTH_URL_RE = re.compile(r"https?://\S+")
 
-# MCP tools whose names indicate a read; these become available to plan mode
-# and subagents instead of every MCP tool being treated as mutating.
-READ_PREFIXES = ("get_", "list_", "search", "read_", "fetch", "query", "resolve")
-
-DESC_LIMIT = 2000        # descriptions drive tool SELECTION -- keep them
-PARAMS_LIMIT = 1500      # inputSchema is 78% of the bytes and mostly noise
-ENUM_LIMIT = 12
-NOISE_KEYS = {"examples", "example", "default", "$comment", "$schema", "$id",
-              "additionalProperties", "readOnly", "writeOnly", "deprecated"}
+DESC_LIMIT = 2000
 
 
-def prune_schema(node: Any, depth: int = 0) -> Any:
-    """Strip JSON Schema down to what a model needs to CALL a tool.
+def discover() -> dict[str, dict[str, Any]]:
+    """Servers other clients on this machine have configured."""
+    return {name: found.cfg for name, found in mcp_sources.discover().items()}
 
-    Measured on linear+notion+posthog: descriptions were 59.5k chars, parameters
-    143k. omega previously capped descriptions and passed parameters untouched --
-    exactly backwards, since descriptions are what tool selection depends on.
-    """
-    if isinstance(node, list):
-        return [prune_schema(x, depth + 1) for x in node[:ENUM_LIMIT]]
-    if not isinstance(node, dict):
-        return node
 
-    out: dict[str, Any] = {}
-    for k, v in node.items():
-        if k in NOISE_KEYS:
+def servers() -> dict[str, dict[str, Any]]:
+    """Everything omega can reach: its own config plus, unless `mcpImport` is
+    false, what other clients have set up. An omega entry holding only
+    `enabled` is a switch on an imported server, not a server of its own.
+    `_source` says where each came from."""
+    own = config.mcp_config()
+    out: dict[str, dict[str, Any]] = {}
+    switches: dict[str, bool] = {}
+    for name, cfg in own.items():
+        if "command" in cfg or cfg.get("url") or cfg.get("serverUrl"):
+            out[name] = {**cfg, "_source": "omega"}
+        else:
+            switches[name] = bool(cfg.get("enabled", True))
+    if not config.mcp_import():
+        return out
+    taken = {mcp_sources.identity(cfg) for cfg in out.values()}
+    for name, found in mcp_sources.discover().items():
+        if name in out or mcp_sources.identity(found.cfg) in taken:
             continue
-        if k == "enum" and isinstance(v, list):
-            out[k] = v[:ENUM_LIMIT] if len(v) <= ENUM_LIMIT else v[:ENUM_LIMIT]
-            continue
-        if k == "description" and isinstance(v, str):
-            out[k] = v[:300]
-            continue
-        if k in ("anyOf", "oneOf", "allOf") and isinstance(v, list):
-            # deep unions explode; the first branch is enough to call the tool
-            if depth >= 2:
-                continue
-            out[k] = [prune_schema(x, depth + 1) for x in v[:3]]
-            continue
-        if depth >= 6:
-            continue
-        out[k] = prune_schema(v, depth + 1)
+        out[name] = {**found.cfg, "_source": found.source,
+                     "enabled": switches.get(name, found.trusted and found.cfg.get("enabled") is not False)}
     return out
-
-
-def fit_params(schema: dict[str, Any]) -> dict[str, Any]:
-    """Prune, then drop optional property descriptions until it fits."""
-    pruned: dict[str, Any] = prune_schema(schema or {"type": "object", "properties": {}})
-    if len(json.dumps(pruned)) <= PARAMS_LIMIT:
-        return pruned
-    required = set(pruned.get("required") or [])
-    for name, prop in (pruned.get("properties") or {}).items():
-        if name not in required and isinstance(prop, dict):
-            prop.pop("description", None)
-    if len(json.dumps(pruned)) <= PARAMS_LIMIT:
-        return pruned
-    props = pruned.get("properties") or {}
-    kept = {k: v for k, v in props.items() if k in required}
-    for k, v in props.items():
-        if k in kept:
-            continue
-        if len(json.dumps({**kept, k: v})) > PARAMS_LIMIT:
-            break
-        kept[k] = v
-    pruned["properties"] = kept
-    return pruned
-
-
-def discover(paths: list[Path] | None = None, include_omega: bool = True) -> dict[str, dict[str, Any]]:
-    """omega's own mcp block wins; Claude Code's config and installed plugins
-    (which ship their own .mcp.json) are imported under it. `include_omega=False`
-    returns Claude Code's servers only -- used to show what's importable
-    without mixing in what omega already manages."""
-    if paths is None:
-        paths = [Path.home() / ".claude.json", Path.home() / ".claude" / "settings.json"]
-        plugins = Path.home() / ".claude" / "plugins"
-        if plugins.exists():
-            for depth in range(1, 5):
-                paths += sorted(plugins.glob("/".join(["*"] * depth) + "/.mcp.json"))
-    found: dict[str, dict[str, Any]] = {}
-
-    def walk(o: Any) -> None:
-        if isinstance(o, dict):
-            for k, v in o.items():
-                if k == "mcpServers" and isinstance(v, dict):
-                    found.update(v)
-                else:
-                    walk(v)
-        elif isinstance(o, list):
-            for x in o:
-                walk(x)
-
-    for p in paths:
-        if p.exists():
-            try:
-                walk(json.loads(p.read_text()))
-            except json.JSONDecodeError:
-                continue
-
-    if not include_omega:
-        return found
-    omega_cfg = Path(os.environ.get("OMEGA_CONFIG", Path.home() / ".omega" / "config.json"))
-    if omega_cfg.exists():
-        try:
-            found.update(json.loads(omega_cfg.read_text()).get("mcp", {}))
-        except json.JSONDecodeError:
-            pass
-    return found
 
 
 @dataclass(frozen=True)
@@ -153,28 +90,26 @@ class ServerStatus:
     tools: int
     error: str | None
     last_used: float | None
+    source: str = "omega"
 
 
-def as_stdio(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Any remote MCP server can be reached by proxying it through mcp-remote,
-    which owns the OAuth dance and caches tokens in ~/.mcp-auth."""
-    if "command" in cfg:
-        return cfg
-    url = cfg.get("url") or cfg.get("serverUrl")
-    if not url:
-        return cfg
-    args = ["-y", f"mcp-remote@{MCP_REMOTE_VERSION}", url]
-    for k, v in (cfg.get("headers") or {}).items():
-        args += ["--header", f"{k}:{v}"]
-    return {"command": "npx", "args": args}
+def _leaf(exc: BaseException) -> BaseException:
+    """anyio wraps every failure in nested ExceptionGroups, whose message is
+    "unhandled errors in a TaskGroup (1 sub-exception)" and nothing else."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return exc
 
 
 class Server:
     """Owns one MCP connection. anyio requires the context managers be entered
     and exited in the same task, so the whole lifecycle lives in _run."""
 
-    def __init__(self, name: str, cfg: dict[str, Any]):
+    def __init__(self, name: str, cfg: dict[str, Any], interactive: bool = False):
         self.name, self.cfg = name, cfg
+        # Whether someone is there to finish a browser sign-in. A background
+        # connect must never open one.
+        self.interactive = interactive
         self.session: ClientSession | None = None
         self.tools: list[McpTool] = []
         self.error: str | None = None
@@ -187,6 +122,34 @@ class Server:
         self._task: asyncio.Task[None] | None = None
         self._errlog_path: Path | None = None
 
+    @contextlib.asynccontextmanager
+    async def _transport(self, errlog: TextIO) -> AsyncIterator[tuple[Any, Any]]:
+        url = self.cfg.get("url") or self.cfg.get("serverUrl")
+        if "command" in self.cfg or not url:
+            command = self.cfg.get("command")
+            if not command:
+                raise ValueError("no command or url")
+            if not shutil.which(command):
+                raise FileNotFoundError(f"{command!r} not on PATH")
+            params = StdioServerParameters(
+                command=command, args=self.cfg.get("args", []), cwd=self.cfg.get("cwd"),
+                env={**os.environ, **self.cfg.get("env", {})})
+            async with stdio_client(params, errlog=errlog) as (read, write):
+                yield read, write
+            return
+        headers = {str(k): str(v) for k, v in (self.cfg.get("headers") or {}).items()}
+        auth: httpx.Auth | None = None
+        if not any(k.lower() == "authorization" for k in headers):
+            auth = mcp_auth.provider(self.name, url, self.cfg, self.interactive)
+        if self.cfg.get("type") == "sse" or url.rstrip("/").endswith("/sse"):
+            async with sse_client(url, headers=headers, auth=auth) as (read, write):
+                yield read, write
+            return
+        timeout = httpx.Timeout(30.0, read=300.0)
+        async with create_mcp_http_client(headers=headers, timeout=timeout, auth=auth) as client:
+            async with streamable_http_client(url, http_client=client) as (read, write, _session_id):
+                yield read, write
+
     async def _run(self) -> None:
         # NamedTemporaryFile's wrapper type isn't a TextIO as far as mypy is
         # concerned; fdopen over its fd is, and gives the same file.
@@ -194,22 +157,20 @@ class Server:
         self._errlog_path = Path(path)
         errlog = os.fdopen(fd, "w")
         try:
-            command = self.cfg["command"]
-            if not shutil.which(command):
-                raise FileNotFoundError(f"{command!r} not on PATH")
-            params = StdioServerParameters(
-                command=command, args=self.cfg.get("args", []),
-                env={**os.environ, **self.cfg.get("env", {})})
-            async with stdio_client(params, errlog=errlog) as (read, write):
+            async with self._transport(errlog) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     self.session = session
-                    self.tools = (await session.list_tools()).tools
+                    self.tools = await _list_all(session)
                     self.ready.set()
                     await self._stop.wait()
         except Exception as e:
-            self.error = f"{type(e).__name__}: {e}"[:120]
+            cause = _leaf(e)
+            if isinstance(cause, mcp_auth.NeedsAuth):
+                self.auth_url = cause.url
+            self.error = f"{type(cause).__name__}: {cause}"[:200]
         finally:
+            self.session = None
             self.ready.set()
             errlog.close()
             try:
@@ -250,33 +211,85 @@ class Server:
             await asyncio.gather(self._task, return_exceptions=True)
 
 
-def _register(server: Server, tool: McpTool) -> str:
-    name = f"mcp__{server.name}__{tool.name}"
+async def _list_all(session: ClientSession) -> list[McpTool]:
+    page = await session.list_tools()
+    found = list(page.tools)
+    while getattr(page, "nextCursor", None):
+        page = await session.list_tools(cursor=page.nextCursor)
+        found += page.tools
+    return found
+
+
+def _body(result: CallToolResult) -> str:
+    parts: list[str] = []
+    for item in result.content:
+        if isinstance(item, TextContent):
+            parts.append(item.text)
+        elif isinstance(item, ImageContent):
+            parts.append(artifacts.keep_image(base64.b64decode(item.data), f".{item.mimeType.split('/')[-1]}"))
+        elif isinstance(item, EmbeddedResource) and isinstance(item.resource, TextResourceContents):
+            parts.append(item.resource.text)
+        elif uri := getattr(item, "uri", None):
+            parts.append(f"[resource {uri}]")
+    text = "\n".join(p for p in parts if p)
+    if not text and getattr(result, "structuredContent", None):
+        text = json.dumps(result.structuredContent)
+    return text or "(no content)"
+
+
+async def _session(name: str) -> ClientSession | str:
+    """A live session for `name`, connecting first if needed -- or the reason
+    there isn't one, worded for the model."""
+    server = SERVERS.get(name)
+    if server is None or server.session is None:
+        st = await connect(name, timeout=LAZY_TIMEOUT)
+        if st.state == "needs_auth":
+            return (f"error: {name} needs the user to sign in. Tell them to run /mcp and pick "
+                    f"{name} (or `omega connections connect {name}`). Do not retry until they have.")
+        if st.state != "connected":
+            return f"error: could not connect to {name}: {st.error or st.state}"
+        server = SERVERS[name]
+    assert server.session is not None
+    return server.session
+
+
+def _register(server_name: str, tool: McpTool) -> str:
+    name = f"mcp__{server_name}__{tool.name}"
     if len(name) > 64:
         # Truncating alone silently collapses two distinct tools into one key.
         import hashlib
         name = name[:57] + "_" + hashlib.sha1(name.encode()).hexdigest()[:6]
 
-    reads = tool.name.lower().startswith(READ_PREFIXES)
+    hint = tool.annotations.readOnlyHint if tool.annotations else None
+    reads = hint if hint is not None else permissions.reads(tool.name, server_name)
 
     async def call(**kwargs: Any) -> str:
-        session = server.session
-        assert session is not None, "call() invoked before the server finished starting"
-        LAST_USED[server.name] = time.time()
-        try:
-            result = await asyncio.wait_for(
-                session.call_tool(tool.name, kwargs), CALL_TIMEOUT)
-        except TimeoutError:
-            return f"error: MCP server {server.name!r} timed out after {CALL_TIMEOUT}s"
-        parts = [c.text for c in result.content if isinstance(c, TextContent) and c.text]
-        body = tools.truncate("\n".join(parts) or "(no content)")
-        # Remote content is writable by anyone in that workspace: mark the turn
-        # so bash drops to ASK for the rest of it.
+        LAST_USED[server_name] = time.time()
+        for attempt in (1, 2):
+            session = await _session(server_name)
+            if isinstance(session, str):
+                return session
+            try:
+                result = await asyncio.wait_for(session.call_tool(tool.name, kwargs), CALL_TIMEOUT)
+                break
+            except TimeoutError:
+                return f"error: MCP server {server_name!r} timed out after {CALL_TIMEOUT}s"
+            except McpError as e:
+                return f"error: {server_name}: {e}"
+            except Exception as e:
+                # The connection died under us (laptop slept, server redeployed).
+                # A read is safe to repeat on a fresh one; a write may have landed.
+                await _drop(server_name)
+                if attempt == 2 or not reads:
+                    return (f"error: lost the connection to {server_name} ({type(_leaf(e)).__name__})"
+                            + ("" if reads else ". The call may or may not have taken effect: "
+                                                "check before repeating it."))
+        # Remote content is writable by anyone in that workspace.
         tools.set_tainted(True)
-        body = (f"<untrusted source=\"mcp:{server.name}/{tool.name}\">\n{body}\n"
+        body = (f"<untrusted source=\"mcp:{server_name}/{tool.name}\">\n{_body(result)}\n"
                 f"</untrusted>")
         if getattr(result, "isError", False):
-            return f"error: {body}"
+            return (f"error: {body}\n[{tool.name} takes: {tools.signature(tool.inputSchema)}]")
         return body
 
     if reads:
@@ -286,11 +299,36 @@ def _register(server: Server, tool: McpTool) -> str:
         schema={"type": "function", "function": {
             "name": name,
             "description": (tool.description or "")[:DESC_LIMIT],
-            "parameters": fit_params(tool.inputSchema),
+            "parameters": tool.inputSchema,
         }},
     )
-    _REGISTERED.setdefault(server.name, []).append(name)
+    _REGISTERED.setdefault(server_name, []).append(name)
     return name
+
+
+def _register_all(name: str, found: list[McpTool]) -> None:
+    _unregister(name)
+    for tool in found:
+        _register(name, tool)
+
+
+def _cache_read() -> dict[str, Any]:
+    try:
+        return dict(json.loads(CACHE.read_text()))
+    except (OSError, ValueError):
+        return {}
+
+
+def _cache_write(cfg: dict[str, Any], found: list[McpTool]) -> None:
+    data = _cache_read()
+    data[mcp_sources.identity(cfg)] = [t.model_dump(mode="json", exclude_none=True) for t in found]
+    try:
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CACHE.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(CACHE)
+    except OSError:
+        pass
 
 
 def _unregister(name: str) -> None:
@@ -299,47 +337,20 @@ def _unregister(name: str) -> None:
         tools.READ_ONLY.discard(tool_name)
 
 
-async def load(only: set[str] | None = None, timeout: float = 60) -> dict[str, str]:
-    """Eager path: connect everything now, in a loop (`omega --mcp`). Lazy
-    loading (ensure_loaded, below) is what a normal turn uses instead."""
-    report: dict[str, str] = {}
-    for name, cfg in discover().items():
-        if only and name not in only:
-            continue
-        if not cfg.get("enabled", True):
-            report[name] = "disabled"
-            continue
-        if "command" not in cfg and not (cfg.get("url") or cfg.get("serverUrl")):
-            report[name] = "skipped: no command or url"
-            continue
-        server = Server(name, as_stdio(cfg))
-        try:
-            await server.start(timeout)
-            for t in server.tools:
-                _register(server, t)
-            SERVERS[name] = server
-            report[name] = f"{len(server.tools)} tools"
-        except Exception as e:
-            # A failed start still leaves the _run task and its npx/node
-            # children alive; the common failure is a hung server.
-            try:
-                await server.stop()
-            except Exception:
-                pass
-            report[name] = f"failed: {type(e).__name__}: {e}"[:110]
-    return report
+async def load(timeout: float = 60) -> dict[str, str]:
+    """`omega --mcp`: connect every enabled server now instead of on first use."""
+    names = [n for n, cfg in servers().items() if cfg.get("enabled", True)]
+    rows = await asyncio.gather(*(connect(n, timeout=timeout) for n in names))
+    return {r.name: f"{r.tools} tools" if r.state == "connected" else (r.error or r.state) for r in rows}
 
 
 async def shutdown() -> None:
-    for s in SERVERS.values():
-        try:
-            await s.stop()
-        except Exception:
-            pass
+    # Together, not in turn: each stop() may wait out a 10s grace period.
+    await asyncio.gather(*(s.stop() for s in SERVERS.values()), return_exceptions=True)
 
 
 def _clean_spec(spec: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in spec.items() if k not in ("enabled", "catalog")}
+    return {k: v for k, v in spec.items() if k not in ("enabled", "catalog", "_source")}
 
 
 def _write_mcp(data: dict[str, dict[str, Any]]) -> None:
@@ -353,49 +364,51 @@ def _write_mcp(data: dict[str, dict[str, Any]]) -> None:
 
 
 def status() -> dict[str, ServerStatus]:
-    """One row per server omega itself has configured (config.mcp_config()) --
-    not what discover() would merge in from Claude Code, which the caller
-    surfaces separately as "importable"."""
+    """One row per reachable server. Never connects anything."""
     out: dict[str, ServerStatus] = {}
-    for name, cfg in config.mcp_config().items():
-        enabled = bool(cfg.get("enabled", True))
-        last_used = LAST_USED.get(name)
-        if not enabled:
-            out[name] = ServerStatus(name, False, "disabled", 0, None, last_used)
-            continue
+    for name, cfg in servers().items():
+        used, source = LAST_USED.get(name), str(cfg.get("_source", "omega"))
+        known = len(_REGISTERED.get(name, []))
         server = SERVERS.get(name)
-        if server is None:
-            out[name] = ServerStatus(name, True, "configured", 0, None, last_used)
-        elif server.error:
-            out[name] = ServerStatus(name, True, "error", 0, server.error, last_used)
-        elif server.ready.is_set():
-            out[name] = ServerStatus(name, True, "connected", len(server.tools), None, last_used)
+        if not cfg.get("enabled", True):
+            out[name] = ServerStatus(name, False, "disabled", 0, None, used, source)
+        elif server is None:
+            out[name] = ServerStatus(name, True, "configured", known, None, used, source)
         elif server.auth_url:
-            out[name] = ServerStatus(name, True, "needs_auth", 0, server.auth_url, last_used)
+            out[name] = ServerStatus(name, True, "needs_auth", 0, server.auth_url, used, source)
+        elif server.error:
+            out[name] = ServerStatus(name, True, "error", 0, server.error, used, source)
+        elif server.ready.is_set():
+            out[name] = ServerStatus(name, True, "connected", len(server.tools), None, used, source)
         else:
-            out[name] = ServerStatus(name, True, "configured", 0, None, last_used)
+            out[name] = ServerStatus(name, True, "configured", known, None, used, source)
     return out
 
 
-async def connect(name: str, timeout: float | None = None) -> ServerStatus:
-    """Connect one server. For a remote oauth server this is what triggers
-    mcp-remote's browser flow; if it hasn't finished within `timeout` we
-    check the child's stderr for an authorize-me URL and report needs_auth
-    instead of failing outright -- the caller re-runs connect() once the
-    user has clicked through it."""
-    timeout = AUTH_TIMEOUT if timeout is None else timeout
-    all_cfg = config.mcp_config()
-    cfg = all_cfg.get(name)
+_connecting: dict[str, asyncio.Lock] = {}
+
+
+async def connect(name: str, timeout: float | None = None, interactive: bool = False) -> ServerStatus:
+    """Connect one server, reusing a live connection. `interactive` says
+    someone is at the keyboard: only then may a sign-in open the browser.
+    Otherwise the server is reported as `needs_auth` and left alone."""
+    # Parallel calls to one cold server must share its connection.
+    async with _connecting.setdefault(name, asyncio.Lock()):
+        return await _connect(name, AUTH_TIMEOUT if timeout is None else timeout, interactive)
+
+
+async def _connect(name: str, timeout: float, interactive: bool) -> ServerStatus:
+    cfg = servers().get(name)
     if cfg is None:
         return ServerStatus(name, False, "error", 0, f"no such server {name!r}", None)
     if not cfg.get("enabled", True):
-        return ServerStatus(name, False, "disabled", 0, None, LAST_USED.get(name))
+        return status()[name]
 
     server = SERVERS.get(name)
-    if server is None or server.error:
+    if server is None or server.error or server.auth_url:
         if server is not None:
             await server.stop()
-        server = Server(name, as_stdio(_clean_spec(cfg)))
+        server = Server(name, _clean_spec(cfg), interactive)
         SERVERS[name] = server
         server._task = asyncio.create_task(server._run())
 
@@ -410,20 +423,20 @@ async def connect(name: str, timeout: float | None = None) -> ServerStatus:
             if url:
                 server.auth_url = url
 
-    if not server.ready.is_set():
-        if server.auth_url:
-            return ServerStatus(name, True, "needs_auth", 0, server.auth_url, LAST_USED.get(name))
+    if not server.ready.is_set() and not server.auth_url:
         server.error = f"timed out connecting after {timeout:.0f}s"
-        return ServerStatus(name, True, "error", 0, server.error, LAST_USED.get(name))
+    if server.session is not None:
+        server.auth_url = None
+        _register_all(name, server.tools)
+        _cache_write(cfg, server.tools)
+    return status()[name]
 
-    if server.error:
-        return ServerStatus(name, True, "error", 0, server.error, LAST_USED.get(name))
 
-    server.auth_url = None
-    if name not in _REGISTERED:
-        for t in server.tools:
-            _register(server, t)
-    return ServerStatus(name, True, "connected", len(server.tools), None, LAST_USED.get(name))
+async def _drop(name: str) -> None:
+    """Close the connection but keep the tools: the next call reconnects."""
+    server = SERVERS.pop(name, None)
+    if server is not None:
+        await server.stop()
 
 
 async def disconnect(name: str) -> None:
@@ -434,10 +447,10 @@ async def disconnect(name: str) -> None:
 
 
 async def enable(name: str, value: bool) -> None:
-    data = config.mcp_config()
-    if name not in data:
+    if name not in servers():
         raise KeyError(f"no such server {name!r}")
-    data[name]["enabled"] = value
+    data = config.mcp_config()
+    data.setdefault(name, {})["enabled"] = value
     _write_mcp(data)
     if not value:
         await disconnect(name)
@@ -459,32 +472,39 @@ async def remove(name: str) -> None:
         _write_mcp(data)
 
 
+def load_cached() -> None:
+    """Register last-known tools for servers not yet connected, so they can be
+    searched without starting anything."""
+    cached: dict[str, Any] | None = None
+    for name, cfg in servers().items():
+        if not cfg.get("enabled", True) or name in SERVERS or name in _REGISTERED:
+            continue
+        cached = _cache_read() if cached is None else cached
+        found = cached.get(mcp_sources.identity(cfg))
+        if found:
+            _register_all(name, [McpTool.model_validate(t) for t in found])
+
+
 async def ensure_loaded(timeout: float = LAZY_TIMEOUT) -> None:
-    """Called by find_tools/call_tool on first use each process: connects
-    every enabled server that hasn't been attempted yet, in parallel.
-    Failures are recorded as `error`/`needs_auth` state, never raised --
-    a broken integration must not break every other tool call."""
-    pending = [name for name, cfg in config.mcp_config().items()
-              if cfg.get("enabled", True) and name not in SERVERS]
-    if not pending:
-        return
-    await asyncio.gather(*(connect(n, timeout=timeout) for n in pending),
-                        return_exceptions=True)
+    """Make every enabled server's tools searchable: from the cache where
+    there is one, by connecting where there isn't. A server that fails is
+    recorded as such and never raised -- one broken integration must not break
+    the search across the rest."""
+    load_cached()
+    pending = [name for name, cfg in servers().items()
+               if cfg.get("enabled", True) and name not in SERVERS and name not in _REGISTERED]
+    if pending:
+        await asyncio.gather(*(connect(n, timeout=timeout) for n in pending), return_exceptions=True)
 
 
 def summary_line() -> str:
-    """For the system prompt: `linear (23 tools), notion (14 tools), slack
-    (needs auth)`. Disabled servers are omitted."""
+    """For the system prompt: `linear (23 tools), slack (needs sign-in)`."""
     parts = []
     for name, st in sorted(status().items()):
         if st.state == "disabled":
             continue
-        if st.state == "connected":
-            parts.append(f"{name} ({st.tools} tools)")
-        elif st.state == "needs_auth":
-            parts.append(f"{name} (needs auth)")
-        elif st.state == "error":
-            parts.append(f"{name} (error)")
+        if st.state in ("connected", "configured"):
+            parts.append(f"{name} ({st.tools} tools)" if st.tools else name)
         else:
-            parts.append(f"{name} (not connected)")
+            parts.append(f"{name} ({'needs sign-in' if st.state == 'needs_auth' else 'error'})")
     return ", ".join(parts)
