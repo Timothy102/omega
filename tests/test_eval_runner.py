@@ -69,7 +69,7 @@ async def test_run_one_passing_check(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert result.tokens_in == 100 and result.tokens_out == 20
     assert result.tool_calls == {"bash": 1}
     assert result.turns == 2
-    assert result.cost_usd == pytest.approx(100 / 1_000_000 * 5.0 + 20 / 1_000_000 * 25.0)
+    assert result.cost_usd == pytest.approx(100 / 1_000_000 * 4.0 + 20 / 1_000_000 * 20.0)
     assert result.manifest is not None and len(result.manifest.rounds) == 2
 
 
@@ -141,7 +141,7 @@ def test_resolve_models_splits_comma_list(tmp_path: Path, monkeypatch: pytest.Mo
     (tmp_path / "config.json").write_text(json.dumps({
         "providers": {"anthropic": {"type": "anthropic", "apiKeyEnv": "ANTHROPIC_API_KEY"}},
         "models": {
-            "opus": {"model": "claude-opus-5", "provider": "anthropic", "context": 1000000},
+            "opus": {"model": "claude-opus-5-5", "provider": "anthropic", "context": 1000000},
             "sonnet": {"model": "claude-sonnet-5", "provider": "anthropic", "context": 1000000},
         },
         "roles": {"main": {"alias": "opus"}},
@@ -149,7 +149,7 @@ def test_resolve_models_splits_comma_list(tmp_path: Path, monkeypatch: pytest.Mo
     cfg = config.load()
     roles = runner.resolve_models(cfg, "opus, sonnet")
     assert [label for label, _ in roles] == ["opus", "sonnet"]
-    assert [role.model for _, role in roles] == ["claude-opus-5", "claude-sonnet-5"]
+    assert [role.model for _, role in roles] == ["claude-opus-5-5", "claude-sonnet-5"]
 
 
 @pytest.fixture(autouse=True)

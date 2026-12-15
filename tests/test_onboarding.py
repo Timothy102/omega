@@ -34,7 +34,7 @@ async def test_onboard_anthropic_writes_working_config(monkeypatch):
 
     data = json.loads(config.CONFIG_PATH.read_text())
     assert data["providers"]["anthropic"] == {"type": "anthropic", "apiKey": "sk-ant-test"}
-    assert data["models"]["opus"]["model"] == "claude-opus-5"
+    assert data["models"]["opus"]["model"] == "claude-opus-5-5"
     assert data["roles"]["main"] == {"alias": "opus"}
     assert data["roles"]["plan"] == {"alias": "opus"}
     assert data["roles"]["subagent_mid"] == {"alias": "opus"}
@@ -43,13 +43,13 @@ async def test_onboard_anthropic_writes_working_config(monkeypatch):
     assert data["roles"]["memory"] == {"alias": "haiku"}
 
     cfg = config.load()
-    assert cfg.role("main").model == "claude-opus-5"
+    assert cfg.role("main").model == "claude-opus-5-5"
     assert cfg.role("main").provider.has_key
 
 
 @pytest.mark.asyncio
 async def test_onboard_openrouter_writes_working_config(monkeypatch):
-    queue_input(monkeypatch, ["2", ""])  # provider: OpenRouter; model: default (spark)
+    queue_input(monkeypatch, ["2", ""])  # provider: OpenRouter; model: default (opus)
     queue_getpass(monkeypatch, "or-test-key")
     monkeypatch.setattr(loop, "run_agent", fake_run_agent)
 
@@ -58,11 +58,11 @@ async def test_onboard_openrouter_writes_working_config(monkeypatch):
     data = json.loads(config.CONFIG_PATH.read_text())
     assert data["providers"]["openrouter"]["baseUrl"] == "https://openrouter.ai/api/v1"
     assert data["models"]["spark"]["model"] == "meta/muse-spark-1.3"
-    assert data["roles"]["main"] == {"alias": "spark"}
+    assert data["roles"]["main"] == {"alias": "opus"}
     assert data["roles"]["subagent_fast"] == {"alias": "glm"}
 
     cfg = config.load()
-    assert cfg.role("main").model == "meta/muse-spark-1.3"
+    assert cfg.role("main").model == "anthropic/claude-opus-5.5"
 
 
 @pytest.mark.asyncio

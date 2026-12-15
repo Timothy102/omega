@@ -27,6 +27,18 @@ def test_tool_calls_convert_to_tool_use_blocks():
     assert out[1]["content"] == [{"type": "tool_use", "id": "call_1", "name": "read", "input": {"path": "x"}}]
 
 
+def test_foreign_tool_ids_are_sanitized_consistently():
+    history = [
+        {"role": "assistant", "content": "",
+         "tool_calls": [{"id": "functions.read:12", "type": "function",
+                         "function": {"name": "read", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "functions.read:12", "content": "ok"},
+    ]
+    out = llm._anthropic_history(history, make_role())
+    assert out[0]["content"][0]["id"] == "functions_read_12"
+    assert out[1]["content"][0]["tool_use_id"] == "functions_read_12"
+
+
 def test_consecutive_tool_results_collapse_into_one_user_message():
     history = [
         {"role": "tool", "tool_call_id": "call_1", "content": "result one"},

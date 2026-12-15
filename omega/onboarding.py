@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from . import config, loop
+from . import catalog, config, loop
 from .setup_server import PROBE_PROMPT as PROBE_PROMPT
 from .setup_server import _save
 
@@ -31,76 +31,35 @@ class _Choice:
 _ANTHROPIC = _Choice(
     provider_key="anthropic",
     provider={"type": "anthropic", "apiKey": ""},
-    catalog={
-        "fable": {"model": "claude-fable-5-1", "provider": "anthropic", "context": 1048576, "effort": "xhigh"},
-        "opus": {"model": "claude-opus-5", "provider": "anthropic", "context": 1048576, "effort": "high"},
-        "sonnet": {"model": "claude-sonnet-5", "provider": "anthropic", "context": 1048576, "effort": "high"},
-        "haiku": {"model": "claude-haiku-4-5", "provider": "anthropic", "context": 200000},
-    },
+    catalog=catalog.models_for("anthropic"),
     default_alias="opus", cheap_alias="haiku",
 )
 _OPENROUTER = _Choice(
     provider_key="openrouter",
     provider={"type": "openai", "baseUrl": "https://openrouter.ai/api/v1", "apiKey": ""},
-    catalog={
-        "spark": {"model": "meta/muse-spark-1.3", "provider": "openrouter", "context": 1048576},
-        "kimi": {"model": "moonshotai/kimi-k3", "provider": "openrouter", "context": 1048576},
-        "glm": {"model": "z-ai/glm-5.3-flash", "provider": "openrouter", "context": 128000},
-        "sol": {"model": "openai/gpt-5.6-sol", "provider": "openrouter", "context": 1050000},
-        "terra": {"model": "openai/gpt-5.6-terra", "provider": "openrouter", "context": 1050000},
-        "luna": {"model": "openai/gpt-5.6-luna", "provider": "openrouter", "context": 1050000},
-        "codex": {"model": "openai/gpt-5.3-codex", "provider": "openrouter", "context": 400000},
-        "grok": {"model": "x-ai/grok-4.6", "provider": "openrouter", "context": 500000},
-        "grok-build": {"model": "x-ai/grok-build-0.1", "provider": "openrouter", "context": 256000},
-    },
-    default_alias="spark", cheap_alias="glm",
+    catalog=catalog.models_for("openrouter"),
+    default_alias="opus", cheap_alias="glm",
 )
 _OPENAI = _Choice(
     provider_key="openai",
     provider={"type": "openai", "baseUrl": "https://api.openai.com/v1", "apiKey": ""},
-    catalog={
-        "astra": {"model": "gpt-6-astra", "provider": "openai", "context": 1050000},
-        "sol": {"model": "gpt-5.6-sol", "provider": "openai", "context": 1050000},
-        "terra": {"model": "gpt-5.6-terra", "provider": "openai", "context": 1050000},
-        "luna": {"model": "gpt-5.6-luna", "provider": "openai", "context": 1050000},
-        "codex": {"model": "gpt-5.3-codex", "provider": "openai", "context": 400000},
-    },
+    catalog=catalog.models_for("openai"),
     default_alias="sol", cheap_alias="luna",
 )
 
-# USD per million tokens, (input, output) -- shown in the model picker.
-PRICES: dict[str, tuple[float, float]] = {
-    "fable": (10, 50), "opus": (5, 25), "sonnet": (2, 10), "haiku": (1, 5),
-    "spark": (1.25, 4.25), "kimi": (3, 15), "glm": (0.6, 2.2),
-    "astra": (10, 50), "sol": (2, 10), "terra": (2, 12), "luna": (0.2, 1.2), "codex": (1.75, 14),
-    "grok": (2, 6), "grok-build": (1, 2),
-}
-
-PURPOSES: dict[str, str] = {
-    "fable": "hardest problems, deepest reasoning",
-    "opus": "best for coding (recommended)",
-    "sonnet": "fast and strong",
-    "haiku": "cheapest, quick tasks",
-    "spark": "Meta's frontier — strong at agentic coding, cheap",
-    "kimi": "strong open-weights, 1M context",
-    "glm": "cheap and fast",
-    "astra": "OpenAI's flagship GPT-6 — limited rollout, priciest",
-    "sol": "GPT-5.6 top tier — strong reasoning and coding",
-    "terra": "GPT-5.6 mid tier — balanced cost and capability",
-    "luna": "GPT-5.6 fast tier — high volume, cheap",
-    "codex": "OpenAI's agentic coding model",
-    "grok": "SpaceX's Grok 4.6 — frontier agentic coding, 500k context",
-    "grok-build": "Grok's fast coding model — cheap",
-}
+# Both re-exported from the catalog: the wizard renders "$in/$out per Mtok"
+# and a purpose line next to every alias, and used to carry its own copy.
+PRICES = catalog.PRICES
+PURPOSES = catalog.PURPOSES
 
 # provider_key -> (label, one-liner, env var checked for "key found in environment")
 PROVIDER_INFO: list[tuple[str, str, str, str]] = [
     ("anthropic", "Anthropic  — Claude (recommended)",
      "Native Anthropic API access -- fable, opus, sonnet, haiku.", "ANTHROPIC_API_KEY"),
     ("openrouter", "OpenRouter  — Claude, GPT, Grok, Kimi, GLM, Gemini and 200+ more",
-     "One key, hundreds of models, pay-as-you-go.", "OPENROUTER_API_KEY"),
-    ("openai", "OpenAI  — GPT-6 Astra, GPT-5.6, Codex",
-     "Native OpenAI API access -- the only route to GPT-6 Astra for now.", "OPENAI_API_KEY"),
+     "One key, every model in the catalog -- including Claude and GPT-6.", "OPENROUTER_API_KEY"),
+    ("openai", "OpenAI  — GPT-6 Astra, Sol, Luna, Codex",
+     "Native OpenAI API access -- the GPT-6 family and Codex.", "OPENAI_API_KEY"),
     ("other", "Other OpenAI-compatible  — any /chat/completions endpoint",
      "Bring your own base URL: local models, other clouds, self-hosted.", ""),
 ]

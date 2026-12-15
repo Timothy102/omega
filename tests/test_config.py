@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from omega import config
+from omega import catalog, config
 
 
 def write_config(tmp_path, data):
@@ -155,7 +155,7 @@ def test_defaults_load_without_a_config_file(tmp_path, monkeypatch):
     monkeypatch.setenv("INFERENCE_API_KEY", "inference-key")
     cfg = config.load()
 
-    assert cfg.role("main").model == "claude-opus-5"
+    assert cfg.role("main").model == catalog.BY_ALIAS["opus"].ids["anthropic"]
     assert cfg.role("main").alias == "opus"
     assert "fable" in cfg.models and "opus" in cfg.models
     assert cfg.providers["anthropic"].type == "anthropic"

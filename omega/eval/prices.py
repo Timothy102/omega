@@ -1,22 +1,10 @@
-# Per-million-token USD prices (input, output), keyed by the model catalog
-# alias (config.DEFAULTS["models"]) -- not the provider's raw model id, so a
-# `--models opus,sonnet` run can price itself without a network round trip.
-PRICES: dict[str, tuple[float, float]] = {
-    "fable":  (10.0, 50.0),
-    "opus":   (5.0, 25.0),
-    "sonnet": (2.0, 10.0),
-    "haiku":  (1.0, 5.0),
-    "spark":  (1.25, 4.25),
-    "kimi":   (3.0, 15.0),
-    "glm":    (0.6, 2.2),
-    "astra":  (10.0, 50.0),
-    "sol":    (2.0, 10.0),
-    "terra":  (2.0, 12.0),
-    "luna":   (0.2, 1.2),
-    "codex":  (1.75, 14.0),
-    "grok":   (2.0, 6.0),
-    "grok-build": (1.0, 2.0),
-}
+"""Per-million-token USD prices, keyed by catalog alias -- so a
+`--models opus,sonnet` run can price itself without a network round trip.
+
+The table itself lives in `omega.catalog`; this module used to keep a second
+copy, which is how `glm` spent several releases priced 4x too high in eval
+reports while the model picker showed something different."""
+from ..catalog import PRICES as PRICES
 
 
 def estimate_cost(alias: str, tokens_in: int, tokens_out: int) -> float | None:

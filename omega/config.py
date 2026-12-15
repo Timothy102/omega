@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from . import secrets
+from . import catalog, secrets
 
 CONFIG_PATH = Path(os.environ.get("OMEGA_CONFIG", Path.home() / ".omega" / "config.json"))
 
@@ -28,33 +28,7 @@ DEFAULTS: dict[str, Any] = {
             "apiKeyEnv": "OPENAI_API_KEY",
         },
     },
-    "models": {
-        "fable":  {"model": "claude-fable-5-1", "provider": "anthropic", "context": 1048576,
-                   "effort": "xhigh", "fallback": "opus"},
-        "opus":   {"model": "claude-opus-5", "provider": "anthropic", "context": 1048576,
-                   "effort": "high", "fallback": "sonnet"},
-        "sonnet": {"model": "claude-sonnet-5", "provider": "anthropic", "context": 1048576,
-                   "effort": "high", "fallback": "haiku"},
-        "haiku":  {"model": "claude-haiku-4-5", "provider": "anthropic", "context": 200000},
-        "spark":  {"model": "meta/muse-spark-1.3", "provider": "openrouter", "context": 1048576,
-                   "fallback": "kimi"},
-        "kimi":   {"model": "moonshotai/kimi-k3", "provider": "openrouter", "context": 1048576},
-        "glm":    {"model": "z-ai/glm-5.3-flash", "provider": "openrouter", "context": 128000},
-        # GPT-6 Astra is in limited rollout and not on OpenRouter yet, so it
-        # needs the native OpenAI provider; the GPT-5.6 tiers are on both.
-        "astra":  {"model": "gpt-6-astra", "provider": "openai", "context": 1050000,
-                   "fallback": "sol"},
-        "sol":    {"model": "openai/gpt-5.6-sol", "provider": "openrouter", "context": 1050000,
-                   "fallback": "terra"},
-        "terra":  {"model": "openai/gpt-5.6-terra", "provider": "openrouter", "context": 1050000,
-                   "fallback": "luna"},
-        "luna":   {"model": "openai/gpt-5.6-luna", "provider": "openrouter", "context": 1050000},
-        "codex":  {"model": "openai/gpt-5.3-codex", "provider": "openrouter", "context": 400000,
-                   "fallback": "sol"},
-        "grok":   {"model": "x-ai/grok-4.6", "provider": "openrouter", "context": 500000,
-                   "fallback": "grok-build"},
-        "grok-build": {"model": "x-ai/grok-build-0.1", "provider": "openrouter", "context": 256000},
-    },
+    "models": catalog.default_models(),
     "roles": {
         "main":          {"alias": "opus"},
         "plan":          {"alias": "opus"},
@@ -209,6 +183,35 @@ def _json_or_default() -> dict[str, Any]:
     return {"providers": {}, "models": {}, "roles": {}}
 
 
+def _upgrade_superseded(on_disk: dict[str, Any]) -> dict[str, Any]:
+    """Refresh built-in aliases that onboarding froze into config.json.
+
+    Onboarding snapshots the catalog, so a config written months ago pins
+    `opus` to whatever `opus` meant then and never sees a newer release --
+    the alias is supposed to mean "current best at this tier", not "whatever
+    shipped the day I installed". An entry is only rewritten when its model
+    id is one this catalog has explicitly retired (`catalog.SUPERSEDED`), on
+    the same provider route, and nothing else about it was customised. A
+    hand-written or unknown id is always left exactly as it is."""
+    upgraded = dict(on_disk)
+    for alias, entry in on_disk.items():
+        current = catalog.BY_ALIAS.get(alias)
+        if not current or not isinstance(entry, dict):
+            continue
+        provider = entry.get("provider")
+        if provider not in current.ids:
+            continue
+        if entry.get("model") not in catalog.SUPERSEDED.get(alias, ()):
+            continue
+        fresh = current.entry_for(provider)
+        # `model` and `context` describe the model itself and always move to
+        # the new release; `effort` and `fallback` are tuning knobs the user
+        # may have set deliberately, so whatever is on disk wins for those.
+        upgraded[alias] = {**fresh, **{k: v for k, v in entry.items()
+                                       if k in ("effort", "fallback")}}
+    return upgraded
+
+
 def load() -> Config:
     raw: dict[str, Any] = DEFAULTS
     if CONFIG_PATH.exists():
@@ -231,7 +234,7 @@ def load() -> Config:
         )
 
     models: dict[str, Model] = {}
-    for alias, m in (raw.get("models") or {}).items():
+    for alias, m in _upgrade_superseded(raw.get("models") or {}).items():
         models[alias] = Model(alias, m["model"], m["provider"], m.get("context", 128000),
                               m.get("effort"), m.get("fallback"))
     # A hand-written config predating the catalog would otherwise leave the

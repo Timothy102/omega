@@ -14,7 +14,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from ... import events, gitlog, permissions, session
+from ... import catalog, events, gitlog, permissions, session
 from ...config import Model
 from .. import format
 from . import theme
@@ -179,30 +179,54 @@ class ModelPickerScreen(ModalScreen[str | None]):
 
     def __init__(self, models: dict[str, Model], current: str | None) -> None:
         super().__init__()
-        self.aliases = sorted(models)
         self.models = models
         self.current = current
+        # Rows and aliases are built together: headers are rows with no
+        # alias, so the selected index always maps back correctly.
+        self.rows: list[Option] = []
+        self.aliases: list[str | None] = []
+        self._build_rows()
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static("[yellow]Choose a model[/yellow]")
-            yield OptionList(*self._render_options(), id="models")
+            yield Static("[yellow]Choose a model[/yellow]  "
+                         "[dim]alias · where it runs · context · $/Mtok in-out[/dim]")
+            yield OptionList(*self.rows, id="models")
 
     def on_mount(self) -> None:
-        self.query_one("#models", OptionList).focus()
+        option_list = self.query_one("#models", OptionList)
+        option_list.focus()
+        if self.current in self.aliases:
+            option_list.highlighted = self.aliases.index(self.current)
 
-    def _render_options(self) -> list[Option]:
-        rendered = []
-        for alias in self.aliases:
-            m = self.models[alias]
-            mark = "› " if alias == self.current else "  "
-            text = (f"{mark}{alias:<10}{m.model:<26}{m.provider:<14}"
-                   f"{m.context:>10,}  {m.effort or '-'}")
-            rendered.append(Option(text, id=f"model-{alias}"))
-        return rendered
+    def _build_rows(self) -> None:
+        for label, aliases in catalog.grouped(sorted(self.models)):
+            self.rows.append(Option(f"[dim]{format.esc(label)}[/dim]",
+                                    disabled=True))
+            self.aliases.append(None)
+            for alias in aliases:
+                self.rows.append(Option(self._row(alias), id=f"model-{alias}"))
+                self.aliases.append(alias)
+
+    def _row(self, alias: str) -> str:
+        """One model line. `where` is the point of this screen: the provider
+        actually configured for this alias, plus any other route that could
+        serve it, so it is obvious which key is being spent."""
+        m = self.models[alias]
+        entry = catalog.BY_ALIAS.get(alias)
+        mark = "[b]›[/b]" if alias == self.current else " "
+        alt = [p for p in catalog.providers_for(alias) if p != m.provider]
+        where = format.esc(m.provider) + (f" [dim](or {', '.join(alt)})[/dim]" if alt else "")
+        price = catalog.price_label(alias)
+        ctx = f"{m.context // 1000}k" if m.context < 1_000_000 else f"{m.context / 1_048_576:.1f}M"
+        return (f"{mark} [b]{format.esc(alias):<15}[/b]{where:<34}"
+                f"{ctx:>6}{price:>14}\n"
+                f"   [dim]{format.esc(entry.purpose if entry else m.model)}[/dim]")
 
     def on_option_list_option_selected(self, message: OptionList.OptionSelected) -> None:
-        self.dismiss(self.aliases[message.option_index])
+        chosen = self.aliases[message.option_index]
+        if chosen is not None:
+            self.dismiss(chosen)
 
     def action_cancel(self) -> None:
         self.dismiss(None)

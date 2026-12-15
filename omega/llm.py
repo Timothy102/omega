@@ -1,6 +1,7 @@
 import asyncio
 import json
 import random
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -293,6 +294,11 @@ def _anthropic_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _anthropic_tool_id(tool_id: str) -> str:
+    """Other providers emit ids like `read:12`; Anthropic requires ^[a-zA-Z0-9_-]+$."""
+    return re.sub(r"[^a-zA-Z0-9_-]", "_", tool_id)
+
+
 def _anthropic_history(history: list[Message], role: Role) -> list[dict[str, Any]]:
     """Convert omega's OpenAI-shaped history (after the leading system message)
     into Messages API turns. Consecutive `tool` messages collapse into one
@@ -320,14 +326,15 @@ def _anthropic_history(history: list[Message], role: Role) -> list[dict[str, Any
                     call_input = json.loads(fn.get("arguments") or "{}")
                 except json.JSONDecodeError:
                     call_input = {}
-                content.append({"type": "tool_use", "id": tc["id"], "name": fn["name"], "input": call_input})
+                content.append({"type": "tool_use", "id": _anthropic_tool_id(tc["id"]),
+                                "name": fn["name"], "input": call_input})
             out.append({"role": "assistant", "content": content})
             i += 1
         elif role_name == "tool":
             blocks = []
             while i < len(history) and history[i].get("role") == "tool":
                 t = history[i]
-                blocks.append({"type": "tool_result", "tool_use_id": t["tool_call_id"],
+                blocks.append({"type": "tool_result", "tool_use_id": _anthropic_tool_id(t["tool_call_id"]),
                                "content": str(t.get("content") or "")})
                 i += 1
             out.append({"role": "user", "content": blocks})

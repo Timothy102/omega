@@ -76,7 +76,7 @@ Prefer a file? Write `~/.omega/config.json` yourself:
     }
   },
   "models": {
-    "opus":  { "model": "claude-opus-5",   "provider": "anthropic",  "context": 1048576, "effort": "high" },
+    "opus":  { "model": "claude-opus-5-5", "provider": "anthropic",  "context": 1048576, "effort": "high" },
     "small": { "model": "small-model",     "provider": "my-provider", "context": 128000 }
   },
   "roles": {
@@ -116,28 +116,40 @@ endpoint — the default) or `"anthropic"` (the native Anthropic SDK, with
 adaptive thinking, per-turn effort, prompt caching, and refusal fallbacks
 built in). The built-in catalog:
 
-| alias | model | provider | context |
-|---|---|---|---|
-| `fable` | `claude-fable-5-1` | anthropic | 1M |
-| `opus` | `claude-opus-5` | anthropic | 1M |
-| `sonnet` | `claude-sonnet-5` | anthropic | 1M |
-| `haiku` | `claude-haiku-4-5` | anthropic | 200k |
-| `spark` | `meta/muse-spark-1.3` | openrouter-style | 1M |
-| `kimi` | `moonshotai/kimi-k3` | openrouter-style | 1M |
-| `glm` | `z-ai/glm-5.3-flash` | openrouter-style | 128k |
-| `astra` | `gpt-6-astra` | openai (native) | 1M |
-| `sol` | `openai/gpt-5.6-sol` | openrouter-style | 1M |
-| `terra` | `openai/gpt-5.6-terra` | openrouter-style | 1M |
-| `luna` | `openai/gpt-5.6-luna` | openrouter-style | 1M |
-| `codex` | `openai/gpt-5.3-codex` | openrouter-style | 400k |
-| `grok` | `x-ai/grok-4.6` | openrouter-style | 500k |
-| `grok-build` | `x-ai/grok-build-0.1` | openrouter-style | 256k |
+| alias | model | routes | context | $/Mtok in-out | what it's for |
+|---|---|---|---|---|---|
+| `grok` | `x-ai/grok-4.7` | **openrouter** | 500k | $1.6/$4.8 | Grok 4.7 — frontier agentic coding, 500k context |
+| `sol` | `openai/gpt-6-sol` | openai, **openrouter** | 1.0M | $2/$10 | GPT-6 top tier — strong reasoning and coding |
+| `gemini` | `google/gemini-3.1-pro-preview` | **openrouter** | 1.0M | $2/$12 | Google's Gemini 3.1 Pro — 1M context |
+| `opus` | `claude-opus-5-5` | **anthropic**, openrouter | 1.0M | $4/$20 | best for coding (recommended) |
+| `astra` | `openai/gpt-6-astra` | openai, **openrouter** | 1.0M | $10/$50 | OpenAI's flagship GPT-6 — priciest |
+| `fable` | `claude-fable-5-1` | **anthropic**, openrouter | 1.0M | $10/$50 | hardest problems, deepest reasoning |
+| `grok-build` | `x-ai/grok-build-0.1` | **openrouter** | 256k | $1/$2 | Grok's fast coding model — cheap |
+| `spark` | `meta/muse-spark-1.3` | **openrouter** | 1.0M | $1.25/$4.25 | Meta's frontier — strong at agentic coding, cheap |
+| `codex` | `openai/gpt-5.3-codex` | openai, **openrouter** | 400k | $1.75/$14 | OpenAI's agentic coding model |
+| `deepseek` | `deepseek/deepseek-v4-pro` | **openrouter** | 1.0M | $0.95/$1.89 | DeepSeek V4 Pro — frontier-ish at a fraction of the price |
+| `flash` | `google/gemini-3.8-flash` | **openrouter** | 1.0M | $0.75/$3.75 | Gemini 3.8 Flash — quick, 1M context |
+| `sonnet` | `claude-sonnet-5` | **anthropic**, openrouter | 1.0M | $2/$10 | fast and strong |
+| `terra` | `openai/gpt-5.6-terra` | openai, **openrouter** | 1.0M | $2/$12 | GPT-5.6 mid tier — balanced cost and capability |
+| `kimi` | `moonshotai/kimi-k3` | **openrouter** | 1.0M | $3/$15 | strong open-weights, 1M context |
+| `deepseek-flash` | `deepseek/deepseek-v4-flash` | **openrouter** | 1.0M | $0.08/$0.16 | DeepSeek V4 Flash — the cheapest 1M-context model here |
+| `glm` | `z-ai/glm-5.3-flash` | **openrouter** | 1.2M | $0.15/$0.5 | cheap and fast |
+| `luna` | `openai/gpt-6-luna` | openai, **openrouter** | 1.0M | $0.1/$0.5 | GPT-6 fast tier — high volume, very cheap |
+| `haiku` | `claude-haiku-4-5` | **anthropic**, openrouter | 200k | $1/$5 | cheapest Claude, quick tasks |
 
-GPT-6 Astra is in limited rollout and not listed on OpenRouter yet, so `astra`
-only appears once an `openai` provider (`OPENAI_API_KEY`) is configured.
+The **bold** route is the one a fresh install uses; the others can serve the
+same alias if that is the key you have. `omega models` prints this grouped by
+tier with each role's current default, and `omega models check` diffs it
+against the providers' live listings — retired ids, price drift, and newer
+models in the same family.
+
+Aliases mean "current best at that tier", not "whatever shipped the day you
+installed": when a built-in alias is repointed at a newer release, a config
+still pinning the retired id is upgraded in place on load. An id you chose
+yourself is never touched.
+
 Cursor's Composer has no public API and cannot be added.
 
-`omega models` prints the catalog with each role's current default.
 `omega --model <alias-or-model-id>` overrides `main` and `plan` for the
 session; `/model` in the TUI opens a picker (or takes an alias directly:
 `/model sonnet`), and the status bar always shows the alias in use next to
@@ -155,6 +167,7 @@ omega --continue                   # resume this directory's last session
 omega --resume 20260828-174247     # resume by id (a prefix works)
 omega sessions                     # list sessions
 omega models                       # show the model catalog and role defaults
+omega models check                 # diff it against the providers' live listings
 omega memory gc                    # consolidate memory now
 omega onboard                      # short terminal setup (no browser)
 omega connections                  # manage MCP servers (see ## MCP)

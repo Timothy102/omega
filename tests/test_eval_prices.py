@@ -1,14 +1,21 @@
 import pytest
 
+from omega import catalog
 from omega.eval import prices
 
 
-def test_known_aliases_priced():
-    assert prices.PRICES["opus"] == (5.0, 25.0)
+def test_every_catalog_alias_is_priced():
+    """The eval table and the model picker read the same dict -- they used to
+    be two hand-kept copies, and `glm` silently disagreed between them."""
+    assert prices.PRICES is catalog.PRICES
+    assert set(prices.PRICES) == set(catalog.BY_ALIAS)
+    assert all(len(p) == 2 and p[0] >= 0 and p[1] >= 0 for p in prices.PRICES.values())
+
+
+def test_spot_check_headline_prices():
+    assert prices.PRICES["opus"] == (4, 20)
     assert prices.PRICES["sonnet"] == (2.0, 10.0)
-    assert prices.PRICES["glm"] == (0.6, 2.2)
-    assert set(prices.PRICES) == {"fable", "opus", "sonnet", "haiku", "spark", "kimi", "glm",
-                                  "astra", "sol", "terra", "luna", "codex", "grok", "grok-build"}
+    assert prices.PRICES["glm"] == (0.15, 0.5)
 
 
 def test_estimate_cost_known_alias():

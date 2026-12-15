@@ -58,6 +58,9 @@ async def main() -> None:
             console.print("usage: omega memory gc")
         return
     if argv and argv[0] == "models":
+        if len(argv) > 1 and argv[1] == "check":
+            from . import models_check
+            return console.print(await models_check.run(config.load()))
         return console.print(_render_models_table(config.load()))
     if argv and argv[0] == "skills":
         return _render_skills(argv[1:])
@@ -348,6 +351,7 @@ def _usage_text() -> str:
         "  resume [id]              resume a session (prefix works; no id -- pick from a list)\n"
         "  continue                 resume this directory's last session\n"
         "  models                   show the model catalog and role defaults\n"
+        "  models check             diff the catalog against live provider listings\n"
         "  skills                   list available skills\n"
         "  memory gc                consolidate memory now\n"
         "  connections [...]        manage MCP servers\n"
@@ -371,17 +375,40 @@ def _usage_text() -> str:
 
 
 def _render_models_table(cfg: Config) -> str:
+    """Grouped by capability tier, not alphabetically -- a flat A-Z list of
+    eighteen aliases answers "what exists" but never "which one should I
+    use". ROUTE is the provider whose key pays, with alternates in
+    parentheses when the same model is reachable more than one way."""
+    from . import catalog
+
     role_defaults: dict[str, list[str]] = {}
     for role_name, role in cfg.roles.items():
-        if role.alias:
-            role_defaults.setdefault(role.alias, []).append(role_name)
+        # A role may be configured by raw model id instead of alias, in which
+        # case `role.alias` is None and the column silently stayed empty --
+        # map the id back to whichever alias serves it.
+        alias = role.alias
+        if not alias and role.model:
+            alias = next((a for a, m in cfg.models.items() if m.model == role.model), None)
+        if alias:
+            role_defaults.setdefault(alias, []).append(role_name)
 
-    lines = [f"{'ALIAS':<12}{'MODEL':<26}{'PROVIDER':<16}{'CONTEXT':>10}"
-             f"{'EFFORT':>8}  DEFAULT FOR"]
-    for alias, m in sorted(cfg.models.items()):
-        roles = ", ".join(sorted(role_defaults.get(alias, [])))
-        lines.append(f"{alias:<12}{m.model:<26}{m.provider:<16}{m.context:>10,}"
-                     f"{m.effort or '-':>8}  {roles}")
+    lines: list[str] = [f"{'ALIAS':<16}{'ROUTE':<30}{'CONTEXT':>9}{'$/MTOK':>14}"
+                        f"  {'DEFAULT FOR':<26}WHAT IT'S FOR"]
+    for label, aliases in catalog.grouped(sorted(cfg.models)):
+        lines.append("")
+        lines.append(f"[dim]{label}[/dim]")
+        for alias in aliases:
+            m = cfg.models[alias]
+            entry = catalog.BY_ALIAS.get(alias)
+            alt = [p for p in catalog.providers_for(alias) if p != m.provider]
+            route = m.provider + (f" (or {', '.join(alt)})" if alt else "")
+            price = catalog.price_label(alias)
+            ctx = (f"{m.context // 1000}k" if m.context < 1_000_000
+                   else f"{m.context / 1_048_576:.1f}M")
+            roles = ", ".join(sorted(role_defaults.get(alias, [])))
+            purpose = entry.purpose if entry else m.model
+            lines.append(f"{alias:<16}{route:<30}{ctx:>9}{price:>13} "
+                         f"  {roles:<26}[dim]{purpose}[/dim]")
     return "\n".join(lines)
 
 
