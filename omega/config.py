@@ -30,8 +30,8 @@ DEFAULTS: dict[str, Any] = {
     },
     "models": catalog.default_models(),
     "roles": {
-        "main":          {"alias": "opus"},
-        "plan":          {"alias": "opus"},
+        "main":          {"alias": "gemini"},
+        "plan":          {"alias": "gemini"},
         "subagent_fast": {"alias": "glm"},
         "subagent_mid":  {"alias": "kimi"},
         "compact":       {"alias": "glm"},

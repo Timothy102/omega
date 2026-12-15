@@ -23,7 +23,8 @@ from . import prefs, theme
 from .commands import COMMANDS, dispatch
 from .composer import Composer, Prompt, Suggestion
 from .history import InputHistory
-from .modals import AskUserScreen, ConfirmScreen, ModelPickerScreen
+from .modals import AskUserScreen, ConfirmScreen
+from .models import ModelPickerScreen
 from .panel import Details
 from .panel.parts import Mention, RunCommand
 from .rail import Rail

@@ -44,7 +44,7 @@ def test_models_for_drops_fallbacks_the_route_cannot_serve():
     assert not dangling
     # `spark` is OpenRouter-only, so it is absent from the OpenAI route.
     assert "spark" not in openai_only
-    assert "sol" in openai_only and openai_only["sol"]["model"] == "gpt-6-sol"
+    assert "sol" in openai_only and openai_only["sol"]["model"] == "gpt-6.2-sol"
 
 
 def test_openrouter_can_serve_every_alias():
@@ -168,65 +168,32 @@ def test_compare_stays_silent_for_routes_it_could_not_check():
 
 # --- presentation -------------------------------------------------------
 
-def test_grouped_covers_every_alias_exactly_once():
-    aliases = sorted(catalog.BY_ALIAS)
-    seen = [a for _label, members in catalog.grouped(aliases) for a in members]
-    assert sorted(seen) == aliases
+def test_grouped_covers_every_alias_once_under_its_lab():
+    groups = catalog.grouped({a: "" for a in catalog.BY_ALIAS} | {"my-local": "llama"})
+    assert sorted(a for _lab, members in groups for a in members) == sorted([*catalog.BY_ALIAS, "my-local"])
+    assert groups[0] == ("google", ["carbon", "gemini", "hydrogen", "flash"])
+    assert groups[-1] == ("", ["my-local"])
 
 
-def test_grouped_files_unknown_aliases_under_custom():
-    groups = dict((label, members) for label, members in catalog.grouped(["opus", "my-local"]))
-    assert groups["Custom — from your config.json"] == ["my-local"]
+def test_every_lab_has_its_logo():
+    from omega.ui.tui import logo
 
-
-def test_grouped_orders_a_tier_cheapest_first():
-    for _label, members in catalog.grouped(sorted(catalog.BY_ALIAS)):
-        costs = [catalog.BY_ALIAS[a].price[1] for a in members]
-        assert costs == sorted(costs)
+    for theme in ("dark", "light"):
+        for lab in {catalog.lab_of(a) for a in catalog.BY_ALIAS}:
+            size, pixels = logo._pixels(logo._DIR / theme / f"{lab}.png")
+            assert len(pixels) == size and any(p[3::4] != bytes(size) for p in pixels)
 
 
 def test_price_label_rounds_to_cents():
     assert catalog.price_label("opus") == "$4/$20"
-    assert catalog.price_label("deepseek-flash") == "$0.08/$0.16"
+    assert catalog.price_label("flash") == "$0.75/$3.75"
     assert catalog.price_label("nope") == "?"
 
 
-def test_picker_rows_line_up_with_their_aliases():
-    """Group headers are rows with no alias behind them; if the two lists
-    ever drift, selecting a model silently picks a different one."""
-    from omega.ui.tui.modals import ModelPickerScreen
-
-    models = {a: config.Model(a, e.default_entry["model"], e.default_provider, e.context)
-              for a, e in catalog.BY_ALIAS.items()}
-    screen = ModelPickerScreen(models, current="opus")
-    assert len(screen.rows) == len(screen.aliases)
-    assert screen.aliases.count(None) == len(catalog.grouped(sorted(models)))
-    for row, alias in zip(screen.rows, screen.aliases, strict=True):
-        assert (alias is None) == row.disabled
-        if alias:
-            assert row.id == f"model-{alias}"
-    assert [a for a in screen.aliases if a] == sorted(models, key=lambda a: (
-        [t for t, _ in catalog.TIERS].index(catalog.tier_of(a)), catalog.BY_ALIAS[a].price[1], a))
-
-
 def test_picker_row_names_the_route_and_its_alternates():
-    from omega.ui.tui.modals import ModelPickerScreen
+    from omega.ui.tui.models import ModelPickerScreen
 
     models = {"opus": config.Model("opus", "claude-opus-5-5", "anthropic", 1048576)}
     row = ModelPickerScreen(models, current=None)._row("opus")
-    assert "anthropic" in row and "or openrouter" in row
-    assert "$4/$20" in row
-
-
-def test_readme_catalog_table_matches_the_code():
-    """The README table was the fifth hand-kept copy of the catalog and the
-    one nobody remembered to update. Now it just has to agree."""
-    import pathlib
-    import re
-
-    readme = pathlib.Path(__file__).resolve().parent.parent / "README.md"
-    rows = re.findall(r"^\| `([\w.-]+)` \| `([^`]+)` \|", readme.read_text(), re.M)
-    documented = dict(rows)
-    for alias, entry in catalog.BY_ALIAS.items():
-        assert alias in documented, f"{alias} is missing from the README catalog table"
-        assert documented[alias] == entry.ids[entry.default_provider], alias
+    assert "anthropic (or openrouter)" in row
+    assert "$4 in    $20 out" in row

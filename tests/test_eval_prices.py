@@ -15,7 +15,7 @@ def test_every_catalog_alias_is_priced():
 def test_spot_check_headline_prices():
     assert prices.PRICES["opus"] == (4, 20)
     assert prices.PRICES["sonnet"] == (2.0, 10.0)
-    assert prices.PRICES["glm"] == (0.15, 0.5)
+    assert prices.PRICES["glm"] == (0.074, 0.24)
 
 
 def test_estimate_cost_known_alias():

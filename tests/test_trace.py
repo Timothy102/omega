@@ -71,15 +71,15 @@ def test_render_timeline_tools_only_filters_non_tool_events():
 
 
 def test_render_timeline_per_turn_totals_priced_from_model_used():
-    trace.append("sess1", events.ModelUsed(alias="haiku", model="claude-haiku-4-5", provider="anthropic"), turn=1)
+    trace.append("sess1", events.ModelUsed(alias="opus", model="claude-opus-5-5", provider="anthropic"), turn=1)
     trace.append("sess1", events.Usage(prompt_tokens=1000, completion_tokens=500, used=1500, limit=200000), turn=1)
     out = trace.render_timeline("sess1")
     assert "turn 1: 1000 in / 500 out tokens" in out
-    assert "$0.0035" in out  # 1000/1e6*1.0 + 500/1e6*5.0
+    assert "$0.0140" in out  # 1000/1e6*4 + 500/1e6*20
 
 
 def test_render_timeline_sums_usage_across_rounds_within_a_turn():
-    trace.append("sess1", events.ModelUsed(alias="haiku", model="claude-haiku-4-5", provider="anthropic"), turn=1)
+    trace.append("sess1", events.ModelUsed(alias="opus", model="claude-opus-5-5", provider="anthropic"), turn=1)
     trace.append("sess1", events.Usage(prompt_tokens=100, completion_tokens=50, used=150, limit=200000), turn=1)
     trace.append("sess1", events.Usage(prompt_tokens=100, completion_tokens=50, used=300, limit=200000), turn=1)
     out = trace.render_timeline("sess1")

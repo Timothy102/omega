@@ -49,7 +49,7 @@ async def test_onboard_anthropic_writes_working_config(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_onboard_openrouter_writes_working_config(monkeypatch):
-    queue_input(monkeypatch, ["2", ""])  # provider: OpenRouter; model: default (opus)
+    queue_input(monkeypatch, ["2", ""])  # provider: OpenRouter; model: default (gemini)
     queue_getpass(monkeypatch, "or-test-key")
     monkeypatch.setattr(loop, "ask", fake_run_agent)
 
@@ -58,11 +58,11 @@ async def test_onboard_openrouter_writes_working_config(monkeypatch):
     data = json.loads(config.CONFIG_PATH.read_text())
     assert data["providers"]["openrouter"]["baseUrl"] == "https://openrouter.ai/api/v1"
     assert data["models"]["spark"]["model"] == "meta/muse-spark-1.3"
-    assert data["roles"]["main"] == {"alias": "opus"}
+    assert data["roles"]["main"] == {"alias": "gemini"}
     assert data["roles"]["subagent_fast"] == {"alias": "glm"}
 
     cfg = config.load()
-    assert cfg.role("main").model == "anthropic/claude-opus-5.5"
+    assert cfg.role("main").model == "google/gemini-4-neon"
 
 
 @pytest.mark.asyncio

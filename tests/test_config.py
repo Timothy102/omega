@@ -145,8 +145,8 @@ def test_defaults_load_without_a_config_file(tmp_path, monkeypatch):
     monkeypatch.setenv("INFERENCE_API_KEY", "inference-key")
     cfg = config.load()
 
-    assert cfg.role("main").model == catalog.BY_ALIAS["opus"].ids["anthropic"]
-    assert cfg.role("main").alias == "opus"
+    assert cfg.role("main").model == catalog.BY_ALIAS["gemini"].ids["openrouter"]
+    assert cfg.role("main").alias == "gemini"
     assert "fable" in cfg.models and "opus" in cfg.models
     assert cfg.providers["anthropic"].type == "anthropic"
 
@@ -159,7 +159,7 @@ def test_default_catalog_fallback_chain(tmp_path, monkeypatch):
     assert cfg.model("opus").fallback_alias == "sonnet"
     assert cfg.model("sonnet").fallback_alias == "haiku"
     assert cfg.model("haiku").fallback_alias is None
-    assert cfg.model("spark").fallback_alias == "kimi"
+    assert cfg.model("spark").fallback_alias == "ember"
 
 
 def test_model_without_fallback_defaults_to_none(tmp_path, monkeypatch):

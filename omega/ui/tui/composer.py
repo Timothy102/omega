@@ -8,12 +8,15 @@ from typing import Any
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.events import Key
 from textual.message import Message
 from textual.widgets import Static, TextArea
 
+from ... import catalog
 from .. import composer as mentions
 from .. import format
+from . import logo
 
 Suggestion = tuple[str, str]  # what to insert, what it is
 _SHOWN = 8
@@ -197,6 +200,7 @@ class Composer(Vertical):
         full = min(_CELLS, max(1, round(used * _CELLS))) if used else 0
         color = "$warning" if used > 0.6 else "$foreground 60%"
         window = f"[{color}]{'▰' * full}[/][$rule]{'▱' * (_CELLS - full)}[/] [{color}]{used:.0%}[/]"
-        self.query_one("#model", Static).update(
+        mark = logo.draw(self.app, catalog.lab_of(model, model), 2, 1)
+        self.query_one("#model", Static).update(Content.assemble(mark, " " if mark else "", Content.from_markup(
             f"[@click=app.pick_model]{format.esc(model)} ▾[/]" + (f" [dim]{effort}[/]" if effort else "")
-            + f"  [@click=app.tab('context')]{window}[/]" + (f"  [dim]${cost:.2f}[/]" if cost >= 0.005 else ""))
+            + f"  [@click=app.tab('context')]{window}[/]" + (f"  [dim]${cost:.2f}[/]" if cost >= 0.005 else ""))))

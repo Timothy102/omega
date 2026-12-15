@@ -15,7 +15,7 @@ Prices are USD per million tokens, (input, output), and are checked against
 the providers' live listings by `omega models check`."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 # Bump when ENTRIES changes in a way existing configs should pick up. Configs
@@ -24,17 +24,20 @@ from typing import Any
 VERSION = 2
 
 
+M = 1_048_576
+
+
 @dataclass(frozen=True)
 class Entry:
     alias: str
     ids: dict[str, str]          # provider key -> that provider's model id
     default_provider: str        # route used by a fresh install
-    context: int
-    price: tuple[float, float]   # USD per Mtok, (input, output)
-    purpose: str                 # one-liner shown in the picker
+    name: str                    # what its lab calls it
+    context: int = M
+    price: tuple[float, float] = (0, 0)   # USD per Mtok, (input, output)
+    purpose: str = ""            # one-liner shown in the picker
     effort: str | None = None
     fallback: str | None = None
-    tags: tuple[str, ...] = field(default_factory=tuple)
 
     def entry_for(self, provider: str) -> dict[str, Any]:
         """The config.json-shaped dict for this alias on one provider route."""
@@ -52,89 +55,98 @@ class Entry:
         return self.entry_for(self.default_provider)
 
 
-def _anthropic(alias: str, native: str, slug: str, **kw: Any) -> Entry:
+def _anthropic(alias: str, native: str, slug: str, name: str, **kw: Any) -> Entry:
     """Claude is reachable natively and through OpenRouter, where the ids
     differ only in punctuation (`claude-opus-5-5` vs `claude-opus-5.5`)."""
-    return Entry(alias, {"anthropic": native, "openrouter": f"anthropic/{slug}"},
-                 "anthropic", **kw)
+    return Entry(alias, {"anthropic": native, "openrouter": f"anthropic/{slug}"}, "anthropic", name, **kw)
 
 
-def _openai(alias: str, native: str, **kw: Any) -> Entry:
-    return Entry(alias, {"openai": native, "openrouter": f"openai/{native}"},
-                 kw.pop("default_provider", "openrouter"), **kw)
+def _openai(alias: str, native: str, name: str, context: int = 1_050_000, **kw: Any) -> Entry:
+    return Entry(alias, {"openai": native, "openrouter": f"openai/{native}"}, "openrouter", name, context, **kw)
 
 
-def _openrouter(alias: str, slug: str, **kw: Any) -> Entry:
-    return Entry(alias, {"openrouter": slug}, "openrouter", **kw)
+def _openrouter(alias: str, slug: str, name: str, context: int = M, **kw: Any) -> Entry:
+    return Entry(alias, {"openrouter": slug}, "openrouter", name, context, **kw)
 
-
-M = 1_048_576
 
 ENTRIES: tuple[Entry, ...] = (
-    # --- Anthropic ------------------------------------------------------
-    _anthropic("fable", "claude-fable-5-1", "claude-fable-5.1", context=M,
-               price=(10, 50), effort="xhigh", fallback="opus", tags=("frontier",),
-               purpose="hardest problems, deepest reasoning"),
-    _anthropic("opus", "claude-opus-5-5", "claude-opus-5.5", context=M,
-               price=(4, 20), effort="high", fallback="sonnet", tags=("frontier", "coding"),
-               purpose="best for coding (recommended)"),
-    _anthropic("sonnet", "claude-sonnet-5", "claude-sonnet-5", context=M,
-               price=(2, 10), effort="high", fallback="haiku", tags=("workhorse",),
-               purpose="fast and strong"),
-    _anthropic("haiku", "claude-haiku-4-5", "claude-haiku-4.5", context=200_000,
-               price=(1, 5), tags=("cheap",),
-               purpose="cheapest Claude, quick tasks"),
+    _openrouter("gemini", "google/gemini-4-neon", "Gemini 4 Neon", price=(3, 15), effort="high",
+                fallback="hydrogen", purpose="fast, strong at coding and agents (default)"),
+    _openrouter("carbon", "google/gemini-4-carbon", "Gemini 4 Carbon", price=(4, 20), effort="high",
+                fallback="gemini", purpose="Google's frontier, for the hardest reasoning"),
+    _openrouter("hydrogen", "google/gemini-4-hydrogen", "Gemini 4 Hydrogen", price=(1.5, 7.5),
+                fallback="flash", purpose="Gemini 4 at half the price, high volume"),
+    _openrouter("flash", "google/gemini-3.8-flash", "Gemini 3.8 Flash", price=(0.75, 3.75),
+                purpose="quick and cheap"),
 
-    # --- OpenAI ---------------------------------------------------------
-    # Astra was OpenAI-native only during its limited rollout; it is on
-    # OpenRouter now, so the native route is no longer the sole way in.
-    _openai("astra", "gpt-6-astra", context=1_050_000, price=(10, 50),
-            fallback="sol", tags=("frontier",),
-            purpose="OpenAI's flagship GPT-6 — priciest"),
-    _openai("sol", "gpt-6-sol", context=1_050_000, price=(2, 10),
-            fallback="terra", tags=("frontier", "coding"),
-            purpose="GPT-6 top tier — strong reasoning and coding"),
-    # No gpt-6-terra exists: GPT-6 shipped astra/sol/luna only, so the mid
-    # tier stays on 5.6 until OpenAI fills the gap.
-    _openai("terra", "gpt-5.6-terra", context=1_050_000, price=(2, 12),
-            fallback="luna", tags=("workhorse",),
-            purpose="GPT-5.6 mid tier — balanced cost and capability"),
-    _openai("luna", "gpt-6-luna", context=1_050_000, price=(0.1, 0.5),
-            tags=("cheap",),
-            purpose="GPT-6 fast tier — high volume, very cheap"),
-    _openai("codex", "gpt-5.3-codex", context=400_000, price=(1.75, 14),
-            fallback="sol", tags=("coding",),
-            purpose="OpenAI's agentic coding model"),
+    _anthropic("fable", "claude-fable-5-2", "claude-fable-5.2", "Claude Fable 5.2", price=(8, 40),
+               effort="xhigh", fallback="opus", purpose="hardest problems, deepest reasoning"),
+    _anthropic("opus", "claude-opus-5-5", "claude-opus-5.5", "Claude Opus 5.5", price=(4, 20),
+               effort="high", fallback="sonnet", purpose="best Claude for coding"),
+    _anthropic("sonnet", "claude-sonnet-5-5", "claude-sonnet-5.5", "Claude Sonnet 5.5", price=(2, 10),
+               effort="high", fallback="haiku", purpose="fast and strong"),
+    _anthropic("haiku", "claude-haiku-5-5", "claude-haiku-5.5", "Claude Haiku 5.5", price=(0.1, 0.5),
+               purpose="quick tasks, very cheap"),
 
-    # --- OpenRouter-only ------------------------------------------------
-    _openrouter("spark", "meta/muse-spark-1.3", context=M, price=(1.25, 4.25),
-                fallback="kimi", tags=("workhorse", "coding"),
-                purpose="Meta's frontier — strong at agentic coding, cheap"),
-    _openrouter("kimi", "moonshotai/kimi-k3", context=M, price=(3, 15),
-                tags=("workhorse",),
-                purpose="strong open-weights, 1M context"),
-    _openrouter("glm", "z-ai/glm-5.3-flash", context=1_310_720, price=(0.15, 0.5),
-                tags=("cheap",),
-                purpose="cheap and fast"),
-    _openrouter("grok", "x-ai/grok-4.7", context=500_000, price=(1.6, 4.8),
-                fallback="grok-build", tags=("frontier", "coding"),
-                purpose="Grok 4.7 — frontier agentic coding, 500k context"),
-    _openrouter("grok-build", "x-ai/grok-build-0.1", context=256_000, price=(1, 2),
-                tags=("cheap", "coding"),
-                purpose="Grok's fast coding model — cheap"),
-    _openrouter("gemini", "google/gemini-3.1-pro-preview", context=M, price=(2, 12),
-                fallback="flash", tags=("frontier",),
-                purpose="Google's Gemini 3.1 Pro — 1M context"),
-    _openrouter("flash", "google/gemini-3.8-flash", context=M, price=(0.75, 3.75),
-                tags=("workhorse",),
-                purpose="Gemini 3.8 Flash — quick, 1M context"),
-    _openrouter("deepseek", "deepseek/deepseek-v4-pro", context=M, price=(0.9464, 1.8928),
-                fallback="deepseek-flash", tags=("workhorse",),
-                purpose="DeepSeek V4 Pro — frontier-ish at a fraction of the price"),
-    _openrouter("deepseek-flash", "deepseek/deepseek-v4-flash", context=M,
-                price=(0.0794, 0.1588), tags=("cheap",),
-                purpose="DeepSeek V4 Flash — the cheapest 1M-context model here"),
+    _openai("astra", "gpt-6.3-astra", "GPT-6.3 Astra", price=(8, 40), fallback="sol",
+            purpose="OpenAI's flagship"),
+    _openai("sol", "gpt-6.2-sol", "GPT-6.2 Sol", price=(2, 10), fallback="terra",
+            purpose="strong reasoning and coding"),
+    _openai("terra", "gpt-6.1-terra", "GPT-6.1 Terra", price=(1, 5), fallback="luna",
+            purpose="mid tier, everyday work"),
+    _openai("luna", "gpt-6-luna", "GPT-6 Luna", price=(0.1, 0.5),
+            purpose="high volume, very cheap"),
+    _openai("codex", "gpt-5.3-codex", "GPT-5.3 Codex", context=400_000, price=(1.75, 14),
+            fallback="sol", purpose="OpenAI's older agentic coding model"),
+
+    _openrouter("grok", "x-ai/grok-4.7", "Grok 4.7", context=500_000, price=(2, 6),
+                purpose="frontier agentic coding"),
+
+    _openrouter("wonder", "meta/muse-wonder", "Muse Wonder", price=(4, 20), fallback="spark",
+                purpose="Meta's frontier reasoning model"),
+    _openrouter("spark", "meta/muse-spark-1.3", "Muse Spark 1.3", price=(1.25, 4.25), fallback="ember",
+                purpose="long agentic coding runs, cheap"),
+    _openrouter("ember", "meta/muse-ember", "Muse Ember", price=(0.1, 0.5),
+                purpose="small and efficient, coding subtasks"),
+
+    _openrouter("deepseek", "deepseek/deepseek-v4-pro-0813", "DeepSeek V4 Pro", price=(0.55, 2),
+                fallback="deepseek-flash", purpose="strong at a fraction of the price"),
+    _openrouter("deepseek-flash", "deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash", price=(0.036, 0.5),
+                purpose="coding agents and computer use"),
+
+    _openrouter("kimi", "moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro", price=(0.21, 8.1),
+                purpose="open weights, long coding tasks"),
+
+    _openrouter("glm-pro", "z-ai/glm-5.4", "GLM 5.4", price=(1.4, 4.4), fallback="glm",
+                purpose="Z.ai's flagship, sees images"),
+    _openrouter("glm", "z-ai/glm-5.3-flash", "GLM 5.3 Flash", price=(0.074, 0.24),
+                purpose="cheap and fast, for helpers"),
+
+    _openrouter("qwen", "qwen/qwen4-max", "Qwen4 Max", context=1_000_000, price=(1.425, 4.275),
+                fallback="qwen-small", purpose="Alibaba's flagship"),
+    _openrouter("qwen-small", "qwen/qwen4-35b-a3b", "Qwen4 35B", price=(0.024, 0.144),
+                purpose="open weights, the cheapest here"),
+
+    _openrouter("minimax", "minimax/minimax-m4", "MiniMax M4", context=1_000_000, price=(0.8, 3.1),
+                purpose="open weights, long software tasks"),
+    _openrouter("mistral", "mistralai/mistral-large-4-0", "Mistral Large 4", price=(0.7, 2.1),
+                purpose="reasoning, coding and agents"),
+    _openrouter("mimo", "xiaomi/mimo-v2.6-pro", "MiMo V2.6 Pro", price=(0.435, 0.87),
+                purpose="Xiaomi's flagship, very cheap output"),
+    _openrouter("step", "stepfun/step-5", "Step 5", price=(1, 2.7),
+                purpose="StepFun's flagship for agents"),
+    _openrouter("ergo", "amazon/ergo-1.0", "Amazon Ergo 1.0", price=(1, 3),
+                purpose="open weights, software agents"),
+    _openrouter("nemotron", "nvidia/nemotron-3.5-super-vl", "Nemotron 3.5 Super", price=(0.15, 0.47),
+                purpose="open weights, reads screenshots"),
 )
+
+# Model id prefix -> the lab's name, in the order the picker shows them.
+LABS: dict[str, str] = {
+    "google": "Google", "anthropic": "Anthropic", "openai": "OpenAI", "x-ai": "xAI", "meta": "Meta",
+    "deepseek": "DeepSeek", "moonshotai": "Kimi", "z-ai": "Z.ai", "qwen": "Qwen", "minimax": "MiniMax",
+    "mistralai": "Mistral", "xiaomi": "Xiaomi", "stepfun": "StepFun", "amazon": "Amazon", "nvidia": "NVIDIA",
+}
 
 BY_ALIAS: dict[str, Entry] = {e.alias: e for e in ENTRIES}
 
@@ -143,10 +155,19 @@ BY_ALIAS: dict[str, Entry] = {e.alias: e for e in ENTRIES}
 # an id that is not listed here is treated as a deliberate pin and never
 # touched, so this list must only ever grow with ids *we* shipped.
 SUPERSEDED: dict[str, tuple[str, ...]] = {
+    "fable": ("claude-fable-5-1", "anthropic/claude-fable-5.1"),
     "opus": ("claude-opus-5", "anthropic/claude-opus-5"),
-    "sol": ("gpt-5.6-sol", "openai/gpt-5.6-sol"),
+    "sonnet": ("claude-sonnet-5", "anthropic/claude-sonnet-5"),
+    "haiku": ("claude-haiku-4-5", "anthropic/claude-haiku-4.5"),
+    "astra": ("gpt-6-astra", "openai/gpt-6-astra"),
+    "sol": ("gpt-5.6-sol", "openai/gpt-5.6-sol", "gpt-6-sol", "openai/gpt-6-sol"),
+    "terra": ("gpt-5.6-terra", "openai/gpt-5.6-terra"),
     "luna": ("gpt-5.6-luna", "openai/gpt-5.6-luna"),
     "grok": ("x-ai/grok-4.6",),
+    "gemini": ("google/gemini-3.1-pro-preview",),
+    "kimi": ("moonshotai/kimi-k3",),
+    "deepseek": ("deepseek/deepseek-v4-pro",),
+    "deepseek-flash": ("deepseek/deepseek-v4-flash",),
 }
 
 # Provider route -> (label, one-liner, env var probed for "key found").
@@ -191,16 +212,6 @@ def providers_for(alias: str) -> list[str]:
 PRICES: dict[str, tuple[float, float]] = {e.alias: e.price for e in ENTRIES}
 PURPOSES: dict[str, str] = {e.alias: e.purpose for e in ENTRIES}
 
-# Display order for the picker: capability tier first, then price within a
-# tier. "Which of these is the big one" should be answerable by position.
-TIERS: tuple[tuple[str, str], ...] = (
-    ("frontier", "Frontier — hardest work, highest cost"),
-    ("coding", "Coding specialists"),
-    ("workhorse", "Workhorse — everyday driving"),
-    ("cheap", "Cheap & fast — subagents, compaction, memory"),
-)
-
-
 def price_label(alias: str) -> str:
     """`$4/$20` per Mtok, in/out. Rounded to cents because the listings carry
     per-token floats whose 4th decimal is noise, and a price column that
@@ -211,33 +222,18 @@ def price_label(alias: str) -> str:
     return "/".join(f"${round(p, 2):g}" for p in entry.price)
 
 
-def tier_of(alias: str) -> str:
-    """The single tier an alias is filed under. An entry can carry several
-    tags (`opus` is frontier *and* coding); the first matching tier in
-    `TIERS` wins so nothing is listed twice."""
+def lab_of(alias: str, model_id: str = "") -> str:
+    """Whose model it is, as a key of `LABS`; "" when nobody we know."""
     entry = BY_ALIAS.get(alias)
-    if entry is None:
-        return "workhorse"
-    for tier, _label in TIERS:
-        if tier in entry.tags:
-            return tier
-    return "workhorse"
+    lab = (entry.ids["openrouter"] if entry else model_id).split("/")[0]
+    return lab if lab in LABS else ""
 
 
-def grouped(aliases: list[str]) -> list[tuple[str, list[str]]]:
-    """`aliases` bucketed into (tier label, aliases) in display order, cheapest
-    first within a tier. Empty tiers are dropped; anything not in the catalog
-    (a hand-written config entry) is collected under a final "Custom" group,
-    because a model we know nothing about is exactly what a user most needs to
-    see labelled as theirs."""
-    known = [a for a in aliases if a in BY_ALIAS]
-    out: list[tuple[str, list[str]]] = []
-    for tier, label in TIERS:
-        members = sorted((a for a in known if tier_of(a) == tier),
-                         key=lambda a: (BY_ALIAS[a].price[1], a))
-        if members:
-            out.append((label, members))
-    custom = sorted(a for a in aliases if a not in BY_ALIAS)
-    if custom:
-        out.append(("Custom — from your config.json", custom))
-    return out
+def grouped(models: dict[str, str]) -> list[tuple[str, list[str]]]:
+    """{alias: model id} as (lab, aliases), priciest first within a lab.
+    Whatever is not in the catalog and not from a known lab comes last, under ""."""
+    out: dict[str, list[str]] = {lab: [] for lab in (*LABS, "")}
+    for alias, model_id in models.items():
+        out[lab_of(alias, model_id)].append(alias)
+    return [(lab, sorted(aliases, key=lambda a: (-PRICES.get(a, (0, 0))[1], a)))
+            for lab, aliases in out.items() if aliases]

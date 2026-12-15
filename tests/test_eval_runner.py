@@ -147,7 +147,7 @@ def test_resolve_models_splits_comma_list(tmp_path: Path, monkeypatch: pytest.Mo
     cfg = config.load()
     roles = runner.resolve_models(cfg, "opus, sonnet")
     assert [label for label, _ in roles] == ["opus", "sonnet"]
-    assert [role.model for _, role in roles] == ["claude-opus-5-5", "claude-sonnet-5"]
+    assert [role.model for _, role in roles] == ["claude-opus-5-5", "claude-sonnet-5-5"]
 
 
 @pytest.fixture(autouse=True)

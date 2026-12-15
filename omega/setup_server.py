@@ -260,9 +260,8 @@ def api_connections_remove(body: Body) -> Body:
     return {"ok": True}
 
 
-BENCH_CANDIDATES = ["glm-5.3-flash", "kimi-k3", "gemini-2.5-flash-lite",
-                    "gemini-3.5-flash-lite", "claude-haiku-4-5", "gpt-4.1-mini",
-                    "deepseek-v4-flash", "kimi-k3-fast"]
+BENCH_CANDIDATES = ["gemini-4-neon", "gemini-4-hydrogen", "glm-5.3-flash", "kimi-k3.1-pro",
+                    "claude-haiku-5-5", "gpt-6-luna", "deepseek-v4.1-flash-1214", "muse-ember"]
 
 
 def api_benchmark(body: Body) -> Body:

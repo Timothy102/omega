@@ -69,7 +69,7 @@ async def test_full_wizard_flow_writes_config_and_returns_true(monkeypatch):
         await pilot.press("enter")
         await _wait_for(pilot, lambda: isinstance(app.screen, ModelScreen))
 
-        # opus is the recommended OpenRouter default -- accept it directly.
+        # gemini is the recommended OpenRouter default -- accept it directly.
         await pilot.press("enter")
         await _wait_for(pilot, lambda: isinstance(app.screen, ProveScreen))
 
@@ -86,9 +86,9 @@ async def test_full_wizard_flow_writes_config_and_returns_true(monkeypatch):
     assert data["providers"]["openrouter"]["baseUrl"] == "https://openrouter.ai/api/v1"
     assert data["providers"]["openrouter"]["apiKey"] == "or-test-key"
     assert data["models"]["spark"]["model"] == "meta/muse-spark-1.3"
-    assert data["roles"]["main"] == {"alias": "opus"}
-    assert data["roles"]["plan"] == {"alias": "opus"}
-    assert data["roles"]["subagent_mid"] == {"alias": "opus"}
+    assert data["roles"]["main"] == {"alias": "gemini"}
+    assert data["roles"]["plan"] == {"alias": "gemini"}
+    assert data["roles"]["subagent_mid"] == {"alias": "gemini"}
     assert data["roles"]["subagent_fast"] == {"alias": "glm"}
     assert data["roles"]["compact"] == {"alias": "glm"}
     assert data["roles"]["memory"] == {"alias": "glm"}

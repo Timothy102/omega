@@ -121,28 +121,40 @@ built in). The built-in catalog:
 
 | alias | model | routes | context | $/Mtok in-out | what it's for |
 |---|---|---|---|---|---|
-| `grok` | `x-ai/grok-4.7` | **openrouter** | 500k | $1.6/$4.8 | Grok 4.7 — frontier agentic coding, 500k context |
-| `sol` | `openai/gpt-6-sol` | openai, **openrouter** | 1.0M | $2/$10 | GPT-6 top tier — strong reasoning and coding |
-| `gemini` | `google/gemini-3.1-pro-preview` | **openrouter** | 1.0M | $2/$12 | Google's Gemini 3.1 Pro — 1M context |
-| `opus` | `claude-opus-5-5` | **anthropic**, openrouter | 1.0M | $4/$20 | best for coding (recommended) |
-| `astra` | `openai/gpt-6-astra` | openai, **openrouter** | 1.0M | $10/$50 | OpenAI's flagship GPT-6 — priciest |
-| `fable` | `claude-fable-5-1` | **anthropic**, openrouter | 1.0M | $10/$50 | hardest problems, deepest reasoning |
-| `grok-build` | `x-ai/grok-build-0.1` | **openrouter** | 256k | $1/$2 | Grok's fast coding model — cheap |
-| `spark` | `meta/muse-spark-1.3` | **openrouter** | 1.0M | $1.25/$4.25 | Meta's frontier — strong at agentic coding, cheap |
-| `codex` | `openai/gpt-5.3-codex` | openai, **openrouter** | 400k | $1.75/$14 | OpenAI's agentic coding model |
-| `deepseek` | `deepseek/deepseek-v4-pro` | **openrouter** | 1.0M | $0.95/$1.89 | DeepSeek V4 Pro — frontier-ish at a fraction of the price |
-| `flash` | `google/gemini-3.8-flash` | **openrouter** | 1.0M | $0.75/$3.75 | Gemini 3.8 Flash — quick, 1M context |
-| `sonnet` | `claude-sonnet-5` | **anthropic**, openrouter | 1.0M | $2/$10 | fast and strong |
-| `terra` | `openai/gpt-5.6-terra` | openai, **openrouter** | 1.0M | $2/$12 | GPT-5.6 mid tier — balanced cost and capability |
-| `kimi` | `moonshotai/kimi-k3` | **openrouter** | 1.0M | $3/$15 | strong open-weights, 1M context |
-| `deepseek-flash` | `deepseek/deepseek-v4-flash` | **openrouter** | 1.0M | $0.08/$0.16 | DeepSeek V4 Flash — the cheapest 1M-context model here |
-| `glm` | `z-ai/glm-5.3-flash` | **openrouter** | 1.2M | $0.15/$0.5 | cheap and fast |
-| `luna` | `openai/gpt-6-luna` | openai, **openrouter** | 1.0M | $0.1/$0.5 | GPT-6 fast tier — high volume, very cheap |
-| `haiku` | `claude-haiku-4-5` | **anthropic**, openrouter | 200k | $1/$5 | cheapest Claude, quick tasks |
+| `carbon` | `google/gemini-4-carbon` | **openrouter** | 1M | $4/$20 | Gemini 4 Carbon: Google's frontier, for the hardest reasoning |
+| `gemini` | `google/gemini-4-neon` | **openrouter** | 1M | $3/$15 | Gemini 4 Neon: fast, strong at coding and agents (default) |
+| `hydrogen` | `google/gemini-4-hydrogen` | **openrouter** | 1M | $1.5/$7.5 | Gemini 4 Hydrogen: Gemini 4 at half the price, high volume |
+| `flash` | `google/gemini-3.8-flash` | **openrouter** | 1M | $0.75/$3.75 | Gemini 3.8 Flash: quick and cheap |
+| `fable` | `claude-fable-5-2` | **anthropic**, openrouter | 1M | $8/$40 | Claude Fable 5.2: hardest problems, deepest reasoning |
+| `opus` | `claude-opus-5-5` | **anthropic**, openrouter | 1M | $4/$20 | Claude Opus 5.5: best Claude for coding |
+| `sonnet` | `claude-sonnet-5-5` | **anthropic**, openrouter | 1M | $2/$10 | Claude Sonnet 5.5: fast and strong |
+| `haiku` | `claude-haiku-5-5` | **anthropic**, openrouter | 1M | $0.1/$0.5 | Claude Haiku 5.5: quick tasks, very cheap |
+| `astra` | `openai/gpt-6.3-astra` | openai, **openrouter** | 1M | $8/$40 | GPT-6.3 Astra: OpenAI's flagship |
+| `codex` | `openai/gpt-5.3-codex` | openai, **openrouter** | 400k | $1.75/$14 | GPT-5.3 Codex: OpenAI's older agentic coding model |
+| `sol` | `openai/gpt-6.2-sol` | openai, **openrouter** | 1M | $2/$10 | GPT-6.2 Sol: strong reasoning and coding |
+| `terra` | `openai/gpt-6.1-terra` | openai, **openrouter** | 1M | $1/$5 | GPT-6.1 Terra: mid tier, everyday work |
+| `luna` | `openai/gpt-6-luna` | openai, **openrouter** | 1M | $0.1/$0.5 | GPT-6 Luna: high volume, very cheap |
+| `grok` | `x-ai/grok-4.7` | **openrouter** | 500k | $2/$6 | Grok 4.7: frontier agentic coding |
+| `wonder` | `meta/muse-wonder` | **openrouter** | 1M | $4/$20 | Muse Wonder: Meta's frontier reasoning model |
+| `spark` | `meta/muse-spark-1.3` | **openrouter** | 1M | $1.25/$4.25 | Muse Spark 1.3: long agentic coding runs, cheap |
+| `ember` | `meta/muse-ember` | **openrouter** | 1M | $0.1/$0.5 | Muse Ember: small and efficient, coding subtasks |
+| `deepseek` | `deepseek/deepseek-v4-pro-0813` | **openrouter** | 1M | $0.55/$2 | DeepSeek V4 Pro: strong at a fraction of the price |
+| `deepseek-flash` | `deepseek/deepseek-v4.1-flash-1214` | **openrouter** | 1M | $0.04/$0.5 | DeepSeek V4.1 Flash: coding agents and computer use |
+| `kimi` | `moonshotai/kimi-k3.1-pro` | **openrouter** | 1M | $0.21/$8.1 | Kimi K3.1 Pro: open weights, long coding tasks |
+| `glm-pro` | `z-ai/glm-5.4` | **openrouter** | 1M | $1.4/$4.4 | GLM 5.4: Z.ai's flagship, sees images |
+| `glm` | `z-ai/glm-5.3-flash` | **openrouter** | 1M | $0.07/$0.24 | GLM 5.3 Flash: cheap and fast, for helpers |
+| `qwen` | `qwen/qwen4-max` | **openrouter** | 1M | $1.43/$4.28 | Qwen4 Max: Alibaba's flagship |
+| `qwen-small` | `qwen/qwen4-35b-a3b` | **openrouter** | 1M | $0.02/$0.14 | Qwen4 35B: open weights, the cheapest here |
+| `minimax` | `minimax/minimax-m4` | **openrouter** | 1M | $0.8/$3.1 | MiniMax M4: open weights, long software tasks |
+| `mistral` | `mistralai/mistral-large-4-0` | **openrouter** | 1M | $0.7/$2.1 | Mistral Large 4: reasoning, coding and agents |
+| `mimo` | `xiaomi/mimo-v2.6-pro` | **openrouter** | 1M | $0.43/$0.87 | MiMo V2.6 Pro: Xiaomi's flagship, very cheap output |
+| `step` | `stepfun/step-5` | **openrouter** | 1M | $1/$2.7 | Step 5: StepFun's flagship for agents |
+| `ergo` | `amazon/ergo-1.0` | **openrouter** | 1M | $1/$3 | Amazon Ergo 1.0: open weights, software agents |
+| `nemotron` | `nvidia/nemotron-3.5-super-vl` | **openrouter** | 1M | $0.15/$0.47 | Nemotron 3.5 Super: open weights, reads screenshots |
 
 The **bold** route is the one a fresh install uses; the others can serve the
 same alias if that is the key you have. `omega models` prints this grouped by
-tier with each role's current default, and `omega models check` diffs it
+lab with each role's current default, and `omega models check` diffs it
 against the providers' live listings — retired ids, price drift, and newer
 models in the same family.
 
@@ -442,3 +454,5 @@ been exercised on macOS terminals only.
 ## Licence
 
 MIT
+
+Lab logos come from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT) and belong to their owners.

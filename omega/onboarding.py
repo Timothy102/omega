@@ -38,7 +38,7 @@ _OPENROUTER = _Choice(
     provider_key="openrouter",
     provider={"type": "openai", "baseUrl": "https://openrouter.ai/api/v1", "apiKey": ""},
     catalog=catalog.models_for("openrouter"),
-    default_alias="opus", cheap_alias="glm",
+    default_alias="gemini", cheap_alias="glm",
 )
 _OPENAI = _Choice(
     provider_key="openai",

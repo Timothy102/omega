@@ -394,9 +394,9 @@ def _render_models_table(cfg: Config) -> str:
 
     lines: list[str] = [f"{'ALIAS':<16}{'ROUTE':<30}{'CONTEXT':>9}{'$/MTOK':>14}"
                         f"  {'DEFAULT FOR':<26}WHAT IT'S FOR"]
-    for label, aliases in catalog.grouped(sorted(cfg.models)):
+    for lab, aliases in catalog.grouped({a: m.model for a, m in cfg.models.items()}):
         lines.append("")
-        lines.append(f"[dim]{label}[/dim]")
+        lines.append(f"[dim]{catalog.LABS.get(lab, 'Yours')}[/dim]")
         for alias in aliases:
             m = cfg.models[alias]
             entry = catalog.BY_ALIAS.get(alias)
@@ -406,7 +406,7 @@ def _render_models_table(cfg: Config) -> str:
             ctx = (f"{m.context // 1000}k" if m.context < 1_000_000
                    else f"{m.context / 1_048_576:.1f}M")
             roles = ", ".join(sorted(role_defaults.get(alias, [])))
-            purpose = entry.purpose if entry else m.model
+            purpose = f"{entry.name}: {entry.purpose}" if entry else m.model
             lines.append(f"{alias:<16}{route:<30}{ctx:>9}{price:>13} "
                          f"  {roles:<26}[dim]{purpose}[/dim]")
     return "\n".join(lines)
