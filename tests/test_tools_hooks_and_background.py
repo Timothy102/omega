@@ -14,7 +14,7 @@ def call(name, **args):
 @pytest.fixture(autouse=True)
 def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(artifacts, "DIR", tmp_path)
-    monkeypatch.setattr(tools, "JOBS_DIR", tmp_path / "sessions")
+    monkeypatch.setattr("omega.tools.shell.JOBS_DIR", tmp_path / "sessions")
     monkeypatch.setattr(tools, "HOOK_RULES", {})
     monkeypatch.setattr(tools, "EMIT", None)
     yield
@@ -97,7 +97,7 @@ async def test_bash_status_unknown_id_reports_error():
 async def test_background_bash_job_appears_in_list_jobs(approve_all):
     started = await tools.run(call("bash", command="sleep 0.2; echo done", background=True))
     job_id = started.split("started background job ")[1].split(" ")[0]
-    jobs = tools.list_jobs()
+    jobs = tools.shell.list_jobs()
     assert any(j["id"] == job_id for j in jobs)
 
 

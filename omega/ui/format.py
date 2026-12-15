@@ -381,7 +381,8 @@ def describe_call(name: str, args: dict[str, Any]) -> str:
         tier = get("tier") or "fast"
         return f"subagent({tier})  {_truncate(get('task') or '')}"
     if name == "ask_user":
-        return f"ask_user  {_q(get('question') or '')}"
+        asked = get("questions") or [{}]
+        return f"ask_user  {_q(asked[0].get('question') or '')}"
     if name == "find_tools":
         return f"find_tools  {_q(get('query') or '')}"
     if name == "call_tool":

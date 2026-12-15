@@ -1,5 +1,4 @@
-"""The right-hand panel: tabbed Session / Git / Connections. Closed by
-default (`OmegaApp` starts it hidden); toggled with ctrl+b or `/sidebar`."""
+"""The details panel on the right: session, git, connections. ctrl+g."""
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +15,8 @@ from textual.widgets import Collapsible, ContentSwitcher, Static
 
 from ... import events, gitlog, session
 from .. import format
-from .status import SPINNER_FRAMES
+from ..meter import Meter
+from .activity import failed, path_of, target
 
 TAB_IDS = ["tab-session", "tab-git", "tab-connections"]
 TAB_LABELS = {"tab-session": "session", "tab-git": "git", "tab-connections": "connections"}
@@ -31,24 +31,6 @@ _STATE_GLYPH = {
     "error": ("✗", "red"),
     "disabled": ("⊘", "dim"),
 }
-
-
-def _extract_path(name: str, preview: str) -> str | None:
-    if name == "read":
-        rest = preview.removeprefix("read  ")
-        return rest.split(":", 1)[0] if rest else None
-    if name == "write":
-        rest = preview.removeprefix("write  ")
-        return rest.rsplit("  (", 1)[0] if "  (" in rest else (rest or None)
-    if name == "edit":
-        rest = preview.removeprefix("edit  ")
-        return rest or None
-    return None
-
-
-def _extract_mcp_server(preview: str) -> str | None:
-    rest = preview.removeprefix("call_tool  ")
-    return rest.split(":", 1)[0] if ":" in rest else None
 
 
 def _section(title: str, width: int) -> str:
@@ -75,17 +57,7 @@ def _kv(rows: list[tuple[str, str]]) -> list[str]:
     return lines
 
 
-def _chips(counter: Counter[str]) -> str:
-    if not counter:
-        return "[dim](none)[/dim]"
-    chips = []
-    for name, c in counter.most_common():
-        style = format.style_for(name)
-        chips.append(f"[{style}]{name} ×{c}[/{style}]")
-    return "  ".join(chips)
-
-
-def _context_bar(used: int, limit: int, cells: int = 8) -> str:
+def _context_bar(used: int, limit: int, cells: int = 5) -> str:
     """`▰▰▱▱▱▱▱▱ 10.4k / 1.0M · 1%` -- at least one cell fills as soon as
     anything has been used, so a near-empty context window doesn't read as a
     dead bar."""
@@ -114,191 +86,60 @@ def _files_block(files: dict[str, set[str]], limit: int = 15) -> str:
 
 
 class SessionTab(VerticalScroll):
-    def __init__(self, sess: session.Session, *, touched: set[str] | None = None,
-                 id: str | None = None) -> None:
+    """Model, money, files touched, memory: what this session has used."""
+
+    def __init__(self, sess: session.Session, meter: Meter, touched: set[str], id: str | None = None) -> None:
         super().__init__(id=id)
-        self._sess = sess
+        self.sess, self.meter, self._touched = sess, meter, touched
         self._body = Static("")
-        self._tool_turn: Counter[str] = Counter()
-        self._tool_session: Counter[str] = Counter()
-        self._files_turn: dict[str, set[str]] = {}
-        self._files_session: dict[str, set[str]] = {}
-        # call_id -> (path, R/W), committed into the files dicts above only on
-        # a non-error ToolEnd -- a failed read/write must not show up as a
-        # file "touched" this turn.
-        self._pending_files: dict[str, tuple[str, str]] = {}
-        self._subagents_turn: list[tuple[str, str]] = []
-        self._sub_start: dict[str, float] = {}
-        self._memory_recalls = 0
-        self._memory_writes = 0
-        self._artifacts = 0
-        self._mcp_servers: set[str] = set()
-        self._usage: events.Usage | None = None
-        # alias -> {"prompt": n, "completion": n}, priced against
-        # `omega.eval.prices` for the MODEL card's running "$ so far" -- kept
-        # here rather than read off `OmegaApp` so this widget stays paintable
-        # from its own recorded events alone.
-        self._usage_totals: dict[str, dict[str, int]] = {}
-        self._last_model: tuple[str | None, str] = (None, "?")
-        self._context_limit = 0
-        self._touched = touched if touched is not None else set()
-        self._turn_started: float | None = None
-        self._turn_elapsed = 0.0
+        self._model = ""
+        self._tools: Counter[str] = Counter()
+        self._files: dict[str, set[str]] = {}
+        self._opening: dict[str, tuple[str, str]] = {}  # call id -> path, R or W, until it succeeds
+        self._servers: set[str] = set()
 
     def compose(self) -> ComposeResult:
         yield self._body
 
     def on_mount(self) -> None:
-        self.set_interval(1, self._repaint)
-        self._repaint()
+        self.paint()
 
-    def reset_turn(self) -> None:
-        self._tool_turn.clear()
-        self._files_turn.clear()
-        self._pending_files.clear()
-        self._subagents_turn.clear()
-        self._turn_started = time.monotonic()
-        self._turn_elapsed = 0.0
-        self._repaint()
+    def on_resize(self, _event: Resize) -> None:
+        self.paint()
 
-    def note_phase(self, state: str) -> None:
-        """Freezes THIS TURN's elapsed time once the turn goes idle -- the
-        1s repaint interval would otherwise keep advancing it forever."""
-        if state == "idle" and self._turn_started is not None:
-            self._turn_elapsed = time.monotonic() - self._turn_started
-            self._turn_started = None
-            self._repaint()
+    def record(self, ev: events.Event) -> None:
+        match ev:
+            case events.ModelUsed(alias=alias, model=model, subagent_id=None):
+                self._model = f"[bold]{format.esc(alias or model)}[/]  [dim]{format.esc(model)}[/]"
+            case events.ToolStart(name=name):
+                self._tools[name] += 1
+                if name in ("read", "write", "edit"):
+                    self._opening[ev.call_id] = (path_of(ev), "R" if name == "read" else "W")
+                elif name == "call_tool":
+                    self._servers.add(target(ev).split(":", 1)[0])
+            case events.ToolEnd():
+                opened = self._opening.pop(ev.call_id, None)
+                if opened and not failed(ev):
+                    self._files.setdefault(opened[0], set()).add(opened[1])
+                    if opened[1] == "W":
+                        self._touched.add(str((Path(self.sess.cwd) / Path(opened[0]).expanduser()).resolve()))
+            case events.Usage():
+                pass
+            case _:
+                return
+        self.paint()
 
-    def _turn_elapsed_seconds(self) -> float:
-        if self._turn_started is not None:
-            return time.monotonic() - self._turn_started
-        return self._turn_elapsed
-
-    def set_session(self, sess: session.Session) -> None:
-        """`/sessions`: point this tab at a freshly resumed session -- turn
-        and file trackers reset since they describe the OLD session's turn."""
-        self._sess = sess
-        self.reset_turn()
-
-    def record_model(self, alias: str | None, model: str, *, limit: int | None = None) -> None:
-        self._last_model = (alias, model)
-        if limit is not None:
-            self._context_limit = limit
-        self._repaint()
-
-    def record_usage(self, ev: events.Usage) -> None:
-        self._usage = ev
-        alias = self._last_model[0] or self._last_model[1]
-        totals = self._usage_totals.setdefault(alias, {"prompt": 0, "completion": 0})
-        totals["prompt"] += ev.prompt_tokens
-        totals["completion"] += ev.completion_tokens
-        self._repaint()
-
-    def record_tool_start(self, ev: events.ToolStart) -> None:
-        self._tool_turn[ev.name] += 1
-        self._tool_session[ev.name] += 1
-        path = _extract_path(ev.name, ev.args_preview)
-        if path:
-            self._pending_files[ev.call_id] = (path, "R" if ev.name == "read" else "W")
-        if ev.name == "call_tool":
-            server = _extract_mcp_server(ev.args_preview)
-            if server:
-                self._mcp_servers.add(server)
-        if ev.name == "recall":
-            self._memory_recalls += 1
-        elif ev.name in ("remember", "supersede", "link"):
-            self._memory_writes += 1
-        self._repaint()
-
-    def record_tool_end(self, ev: events.ToolEnd) -> None:
-        if ev.offloaded:
-            self._artifacts += 1
-        pending = self._pending_files.pop(ev.call_id, None)
-        if pending is not None and not ev.outcome.startswith("→ error"):
-            path, kind = pending
-            for bucket in (self._files_turn, self._files_session):
-                bucket.setdefault(path, set()).add(kind)
-            if kind == "W":
-                expanded = Path(path).expanduser()
-                absolute = expanded if expanded.is_absolute() else Path(self._sess.cwd) / expanded
-                self._touched.add(str(absolute.resolve()))
-        self._repaint()
-
-    def record_subagent_spawned(self, ev: events.SubagentSpawned) -> None:
-        self._subagents_turn.append((ev.subagent_id, ev.tier))
-        self._sub_start[ev.subagent_id] = time.monotonic()
-        self._repaint()
-
-    def record_subagent_done(self, ev: events.SubagentDone) -> None:
-        self._sub_start.pop(ev.subagent_id, None)
-        self._repaint()
-
-    def _cost_so_far(self) -> float:
-        from ...eval import prices
-
-        total = 0.0
-        for alias, t in self._usage_totals.items():
-            cost = prices.estimate_cost(alias, t["prompt"], t["completion"])
-            if cost is not None:
-                total += cost
-        return total
-
-    def _session_tokens(self) -> int:
-        return sum(t["prompt"] + t["completion"] for t in self._usage_totals.values())
-
-    def _repaint(self) -> None:
-        width = self.size.width or 28
-        alias, model = self._last_model
-        used = self._usage.used if self._usage else 0
-        limit = self._usage.limit if self._usage else self._context_limit
-
-        lines = [_section("model", width)]
-        lines += _kv([
-            ("model", f"[bold]{format.esc(alias)}[/bold]  [dim]{format.esc(model)}[/dim]"
-                      if alias else format.esc(model)),
-            ("context", _context_bar(used, limit)),
-            ("cost", f"${self._cost_so_far():.2f}"),
-        ])
-        lines.append("")
-
-        lines.append(_section("this turn", width))
-        turn_rows = [("elapsed", f"{self._turn_elapsed_seconds():.0f}s")]
-        if self._tool_turn:
-            turn_rows.append(("tools", _chips(self._tool_turn)))
-        if self._files_turn:
-            turn_rows.append(("files", _files_block(self._files_turn)))
-        if self._subagents_turn:
-            turn_rows.append(("agents", "\n".join(self._subagent_lines())))
-        lines += _kv(turn_rows)
-        lines.append("")
-
-        lines.append(_section("totals", width))
-        total_rows = [
-            ("turns", str(self._sess.turns)),
-            ("tokens", format.fmt_num(self._session_tokens())),
-            ("tools", str(sum(self._tool_session.values()))),
-            ("artifacts", str(self._artifacts)),
-            ("memory", f"{self._memory_recalls} recalls · {self._memory_writes} writes"),
-        ]
-        if self._files_session:
-            total_rows.append(("files", _files_block(self._files_session)))
-        if self._mcp_servers:
-            total_rows.append(("mcp", ", ".join(sorted(self._mcp_servers))))
-        lines += _kv(total_rows)
-        self._body.update("\n".join(lines))
-
-    def _subagent_lines(self) -> list[str]:
-        out = []
-        for sid, tier in self._subagents_turn:
-            started = self._sub_start.get(sid)
-            if started is not None:
-                elapsed = time.monotonic() - started
-                frame = SPINNER_FRAMES[int(elapsed / 0.08) % len(SPINNER_FRAMES)]
-                out.append(f"[$accent]{frame}[/$accent] {format.esc(tier)} · "
-                           f"[dim]{format.esc(sid)} · {elapsed:.0f}s[/dim]")
-            else:
-                out.append(f"[green]✓[/green] {format.esc(tier)} · [dim]{format.esc(sid)}[/dim]")
-        return out
+    def paint(self) -> None:
+        width, last = self.size.width or 28, self.meter.context
+        memory = (self._tools["recall"], self._tools["remember"] + self._tools["supersede"] + self._tools["link"])
+        rows = [("model", self._model or "[dim]not used yet[/]"),
+                ("context", _context_bar(last.used if last else 0, last.limit if last else 0)),
+                ("cost", f"${self.meter.cost:.2f}  [dim]{self.meter.cached:.0%} of input cached[/]"),
+                ("memory", f"{memory[0]} read · {memory[1]} saved"),
+                ("tools", str(self._tools.total()))]
+        if self._servers:
+            rows.append(("mcp", format.esc(", ".join(sorted(self._servers)))))
+        self._body.update("\n".join([*_kv(rows), "", _section("files", width), _files_block(self._files)]))
 
 
 class _ChangeRow(Static, can_focus=True):
@@ -415,7 +256,7 @@ class ConnectionsTab(VerticalScroll):
             elif st.state == "configured":
                 bits.append("[dim]connects on first use[/dim]")
             elif st.state == "needs_auth":
-                bits.append(f"[dim]omega connections connect {format.esc(name)}[/dim]")
+                bits.append("[dim]sign in with /mcp[/dim]")
             elif st.state == "error":
                 bits.append(f"[dim]{format.esc((st.error or '')[:60])}[/dim]")
             lines.append("  ".join(bits))
@@ -424,8 +265,7 @@ class ConnectionsTab(VerticalScroll):
 
 class _TabStrip(Static):
     """The panel's own flat tab row -- `SESSION  GIT  CONNECTIONS` with the
-    active one in bold, over a hairline that continues the header's rule
-    across the divider. Click a label to switch, same as ctrl+1/2/3."""
+    active one in bold. Click a label to switch."""
 
     DEFAULT_CSS = """
     _TabStrip { height: 2; }
@@ -467,44 +307,42 @@ class _TabStrip(Static):
 
 class Sidebar(Container):
     DEFAULT_CSS = """
-    Sidebar {
-        width: 34;
-        max-width: 40%;
-        border-left: solid $rule;
-        padding: 0 0 0 1;
-    }
+    Sidebar { width: 40; border-left: solid $rule; padding: 0 1; }
     Sidebar ContentSwitcher { height: 1fr; margin-top: 1; }
     """
 
-    def __init__(self, sess: session.Session, *, id: str | None = None) -> None:
+    def __init__(self, sess: session.Session, meter: Meter, *, id: str | None = None) -> None:
         super().__init__(id=id)
         self._touched: set[str] = set()
-        self.session_tab = SessionTab(sess, touched=self._touched, id=TAB_IDS[0])
-        self.git_tab = GitTab(sess.cwd, touched=self._touched, id=TAB_IDS[1])
-        self.connections_tab = ConnectionsTab(id=TAB_IDS[2])
-        self._strip = _TabStrip(self._set_active)
-        self._cwd = sess.cwd
+        self._session = SessionTab(sess, meter, self._touched, id=TAB_IDS[0])
+        self._git = GitTab(sess.cwd, touched=self._touched, id=TAB_IDS[1])
+        self._connections = ConnectionsTab(id=TAB_IDS[2])
+        self._strip = _TabStrip(self._pick)
 
     def compose(self) -> ComposeResult:
         yield self._strip
         with ContentSwitcher(initial=TAB_IDS[0]):
-            yield self.session_tab
-            yield self.git_tab
-            yield self.connections_tab
+            yield self._session
+            yield self._git
+            yield self._connections
 
-    @property
-    def active(self) -> str:
-        current = self.query_one(ContentSwitcher).current
-        return current if current in TAB_IDS else TAB_IDS[0]
-
-    def _set_active(self, tab_id: str) -> None:
+    def _pick(self, tab_id: str) -> None:
         self.query_one(ContentSwitcher).current = tab_id
         self._strip.set_active(tab_id)
 
-    def cycle_tab(self, forward: bool = True) -> None:
-        idx = TAB_IDS.index(self.active)
-        self._set_active(TAB_IDS[(idx + (1 if forward else -1)) % len(TAB_IDS)])
+    async def use(self, sess: session.Session, meter: Meter) -> None:
+        self._touched.clear()
+        await self._session.remove()
+        self._session = SessionTab(sess, meter, self._touched, id=TAB_IDS[0])
+        await self.query_one(ContentSwitcher).mount(self._session)
+        self._pick(TAB_IDS[0])
 
-    def show_tab(self, index: int) -> None:
-        if 0 <= index < len(TAB_IDS):
-            self._set_active(TAB_IDS[index])
+    def record(self, ev: events.Event) -> None:
+        self._session.record(ev)
+        if isinstance(ev, events.ToolEnd) and ev.name in ("find_tools", "call_tool"):
+            self._connections.refresh_status()
+
+    def refresh_git(self) -> None:
+        if self.display:
+            self._git.refresh_repos()
+            self._connections.refresh_status()

@@ -19,7 +19,7 @@ from textual.widgets.option_list import Option
 from ... import config, events, loop, onboarding
 from .. import format
 from . import theme
-from .status import SPINNER_FRAMES
+from .activity import SPINNER
 
 Body = dict[str, Any]
 
@@ -51,7 +51,7 @@ class _Spinner(Static):
     def _tick(self) -> None:
         if self._stopped:
             return
-        glyph = SPINNER_FRAMES[self._frame % len(SPINNER_FRAMES)]
+        glyph = SPINNER[self._frame % len(SPINNER)]
         self._frame += 1
         self.update(f"[dim]{glyph} {self._label}[/dim]")
 

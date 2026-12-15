@@ -8,21 +8,21 @@ from typing import Any
 from rich.syntax import Syntax
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, OptionList, Static
+from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from ... import catalog, events, gitlog, permissions, session
+from ... import catalog, events, gitlog, mcp, permissions, session
 from ...config import Model
 from .. import format
 from . import theme
 
 _DIALOG_CSS = """
 Vertical#dialog {
-    width: 70%;
-    max-width: 90;
+    width: 80%;
+    max-width: 100;
     height: auto;
     max-height: 80%;
     padding: 1 2;
@@ -31,13 +31,23 @@ Vertical#dialog {
 """
 
 
+def _what(args: dict[str, Any]) -> str:
+    """Everything being approved, not the first 200 characters of it."""
+    main = args.get("command") or args.get("path")
+    if main:
+        return str(main)
+    inner = args.get("arguments")
+    rows = [f"{k}: {v}" for k, v in inner.items()] if isinstance(inner, dict) else []
+    return "\n".join([str(args.get("name") or ""), *rows]).strip()
+
+
 class ConfirmScreen(ModalScreen[bool]):
-    """Mirrors `ui.plain.confirm`: y/n/a, default deny."""
+    """y/n/a, default deny. Sits at the bottom so the reason stays in view."""
 
     DEFAULT_CSS = _DIALOG_CSS + """
-    ConfirmScreen { align: center middle; }
-    ConfirmScreen #buttons { margin-top: 1; height: 3; align: center middle; }
-    ConfirmScreen #buttons Button { margin: 0 1; }
+    ConfirmScreen { align: center bottom; }
+    ConfirmScreen #detail { height: auto; max-height: 16; margin-top: 1; }
+    ConfirmScreen #answers { margin-top: 1; }
     """
     BINDINGS = [
         Binding("y", "answer(True)", "Allow", show=True),
@@ -51,17 +61,16 @@ class ConfirmScreen(ModalScreen[bool]):
         self.tool_name = name
         self.tool_args = args
         self.why = why
-        self.detail = str(args.get("command") or args.get("path") or args.get("name") or "")[:200]
+        self.detail = format.esc(_what(args))
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static(f"[yellow]⏸  {self.tool_name}[/yellow] [dim]{self.why}[/dim]")
+            yield Static(f"[yellow]Allow {self.tool_name}?[/yellow]  [dim]{format.esc(self.why)}[/dim]")
             if self.detail:
-                yield Static(f"[bold]{self.detail}[/bold]")
-            with Horizontal(id="buttons"):
-                yield Button("Allow (y)", id="yes", variant="success")
-                yield Button("Deny (n)", id="no", variant="error")
-                yield Button("Always (a)", id="always", variant="primary")
+                yield VerticalScroll(Static(self.detail), id="detail")
+            yield Static("[@click=screen.answer(True)][b]y[/] allow[/]   "
+                         "[@click=screen.answer(False)][b]n[/] deny[/]   "
+                         "[@click=screen.answer_always][b]a[/] always allow this", id="answers")
 
     def action_answer(self, allow: bool) -> None:
         self.dismiss(allow)
@@ -69,14 +78,6 @@ class ConfirmScreen(ModalScreen[bool]):
     def action_answer_always(self) -> None:
         permissions.remember(permissions.rule_for(self.tool_name, self.tool_args), permissions.ALLOW)
         self.dismiss(True)
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "yes":
-            self.action_answer(True)
-        elif event.button.id == "no":
-            self.action_answer(False)
-        elif event.button.id == "always":
-            self.action_answer_always()
 
 
 class OptionToggled(Message):
@@ -100,9 +101,9 @@ class AskUserScreen(ModalScreen[str]):
     joined by ", ", free text, or "(no answer)"."""
 
     DEFAULT_CSS = _DIALOG_CSS + """
-    AskUserScreen { align: center middle; }
-    AskUserScreen #options { height: auto; max-height: 12; margin-top: 1; }
-    AskUserScreen #freetext { margin-top: 1; }
+    AskUserScreen { align: center bottom; }
+    AskUserScreen #options { height: auto; max-height: 16; margin-top: 1; border: none; }
+    AskUserScreen #freetext { margin-top: 1; border: round $rule; }
     """
     BINDINGS = [Binding("escape", "cancel", show=False)]
 
@@ -115,9 +116,9 @@ class AskUserScreen(ModalScreen[str]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static(f"[yellow]?[/yellow] {self.question}")
+            yield Static(f"[yellow]?[/yellow] {format.esc(self.question)}")
             yield _AskOptionList(*self._render_options(), id="options")
-            yield Input(placeholder="or type a free-text answer…", id="freetext")
+            yield Input(placeholder="or type your own answer", id="freetext")
 
     def on_mount(self) -> None:
         if self.options:
@@ -173,7 +174,7 @@ class ModelPickerScreen(ModalScreen[str | None]):
 
     DEFAULT_CSS = _DIALOG_CSS + """
     ModelPickerScreen { align: center middle; }
-    ModelPickerScreen #models { height: auto; max-height: 14; margin-top: 1; }
+    ModelPickerScreen #models { height: auto; max-height: 24; margin-top: 1; border: none; }
     """
     BINDINGS = [Binding("escape", "cancel", show=False)]
 
@@ -285,7 +286,7 @@ class SessionsScreen(ModalScreen[str | None]):
 
     DEFAULT_CSS = _DIALOG_CSS + """
     SessionsScreen { align: center middle; }
-    SessionsScreen #sessions-list { height: auto; max-height: 14; margin-top: 1; }
+    SessionsScreen #sessions-list { height: auto; max-height: 24; margin-top: 1; border: none; }
     """
     BINDINGS = [Binding("escape", "cancel", show=False)]
 
@@ -314,3 +315,68 @@ class SessionsScreen(ModalScreen[str | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+
+_STATE = {"connected": ("●", "green"), "configured": ("○", "default"), "needs_auth": ("!", "yellow"),
+          "error": ("✗", "red"), "disabled": ("–", "dim")}
+
+
+class ConnectionsScreen(ModalScreen[None]):
+    """`/mcp`: every integration, with sign-in and an on/off switch."""
+
+    DEFAULT_CSS = _DIALOG_CSS + """
+    ConnectionsScreen { align: center middle; }
+    ConnectionsScreen #servers { height: auto; max-height: 24; margin-top: 1; border: none; }
+    """
+    BINDINGS = [Binding("escape", "dismiss", show=False),
+                Binding("space", "switch", show=False, priority=True)]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static("[bold]Integrations[/]  [dim]enter connect or sign in · space on/off · esc close[/]")
+            yield OptionList(id="servers")
+            yield Static("", id="message")
+
+    def on_mount(self) -> None:
+        self._paint()
+        self.query_one("#servers", OptionList).focus()
+
+    def _paint(self) -> None:
+        self._rows = sorted(mcp.status().values(), key=lambda s: s.name)
+        servers = self.query_one("#servers", OptionList)
+        at = servers.highlighted or 0
+        servers.clear_options()
+        servers.add_options([Option(self._row(s), id=s.name) for s in self._rows])
+        servers.highlighted = min(at, len(self._rows) - 1) if self._rows else None
+
+    @staticmethod
+    def _row(s: mcp.ServerStatus) -> str:
+        mark, color = _STATE[s.state]
+        about = {"connected": f"{s.tools} tools", "needs_auth": "press enter to sign in", "disabled": "off",
+                 "configured": f"{s.tools} tools, connects when used" if s.tools else "connects when used",
+                 "error": " ".join((s.error or "failed").split())[:60]}[s.state]
+        return f"[{color}]{mark}[/] {format.esc(s.name):<28} [dim]{format.esc(about)}  {format.esc(s.source)}[/]"
+
+    def _say(self, text: str) -> None:
+        self.query_one("#message", Static).update(f"[dim]{format.esc(text)}[/]")
+
+    def on_option_list_option_selected(self, message: OptionList.OptionSelected) -> None:
+        self.run_worker(self._connect(self._rows[message.option_index]), exclusive=True)
+
+    async def _connect(self, server: mcp.ServerStatus) -> None:
+        self._say(f"connecting {server.name}; finish any sign-in in the browser")
+        if server.state == "disabled":
+            await mcp.enable(server.name, True)
+        now = await mcp.connect(server.name, interactive=True)
+        self._say(f"{server.name}: {now.tools} tools" if now.state == "connected"
+                  else f"{server.name}: {now.error or now.state}")
+        self._paint()
+
+    def action_switch(self) -> None:
+        at = self.query_one("#servers", OptionList).highlighted
+        if at is not None:
+            self.run_worker(self._switch(self._rows[at]), exclusive=True)
+
+    async def _switch(self, server: mcp.ServerStatus) -> None:
+        await mcp.enable(server.name, server.state == "disabled")
+        self._paint()

@@ -43,17 +43,6 @@ def test_taint_no_longer_downgrades_bash():
     assert P.decide("bash", {"command": "ls"}, tainted=True)[0] == P.ALLOW
 
 
-def test_saved_allow_rule_is_honoured(tmp_path, monkeypatch):
-    # bash itself has no ASK left to graduate out of (permissions there are
-    # deliberately relaxed) -- `call_tool` is the one category still gated by
-    # default, so it's what still exercises the "remembered allow" path.
-    monkeypatch.setattr(P, "STORE", tmp_path / "permissions.json")
-    args = {"name": "mcp__somedb__write_row"}
-    assert P.decide("call_tool", args)[0] == P.ASK
-    P.remember(P.rule_for("call_tool", args), P.ALLOW)
-    assert P.decide("call_tool", {"name": "mcp__somedb__delete_row"})[0] == P.ALLOW
-
-
 def test_deny_beats_a_saved_allow_rule(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "STORE", tmp_path / "permissions.json")
     P.remember("bash:sudo", P.ALLOW)
@@ -74,6 +63,6 @@ def test_saved_allow_survives_taint_for_non_bash(tmp_path, monkeypatch):
 
 def test_call_tool_always_covers_the_whole_server(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "STORE", tmp_path / "permissions.json")
-    P.remember(P.rule_for("call_tool", {"name": "mcp__linear__save_issue"}), P.ALLOW)
-    assert P.decide("call_tool", {"name": "mcp__linear__list_issues"})[0] == P.ALLOW
-    assert P.decide("call_tool", {"name": "mcp__notion__search"})[0] == P.ASK
+    P.remember(P.rule_for("call_tool", {"name": "mcp__linear__delete_issue"}), P.ALLOW)
+    assert P.decide("call_tool", {"name": "mcp__linear__delete_comment"})[0] == P.ALLOW
+    assert P.decide("call_tool", {"name": "mcp__notion__delete_page"})[0] == P.ASK

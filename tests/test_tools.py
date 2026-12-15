@@ -25,9 +25,9 @@ async def test_plan_mode_actually_blocks_bash(tmp_path):
 async def test_subagent_cannot_reach_mutating_tools():
     allowed = tools.READ_ONLY - {"subagent"}
     for name in ("write", "edit", "bash"):
-        assert "not permitted" in await tools.run(call(name, path="x", command="x",
-                                                       old="a", new="b", content="c"),
-                                                  allowed=allowed)
+        args = {"write": {"path": "x", "content": "c"}, "edit": {"path": "x", "old": "a", "new": "b"},
+                "bash": {"command": "touch x"}}[name]
+        assert "not permitted" in await tools.run(call(name, **args), allowed=allowed)
 
 
 @pytest.mark.asyncio

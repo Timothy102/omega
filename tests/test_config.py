@@ -47,16 +47,6 @@ def test_alias_role_resolves_to_catalog_entry(tmp_path, monkeypatch):
     assert role.provider.type == "anthropic"
 
 
-def test_inline_role_has_no_alias(tmp_path, monkeypatch):
-    write_config(tmp_path, BASE)
-    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")
-    cfg = config.load()
-
-    role = cfg.role("plan")
-    assert role.model == "small-model"
-    assert role.alias is None
-
-
 def test_config_model_builds_role_from_catalog(tmp_path, monkeypatch):
     write_config(tmp_path, BASE)
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")

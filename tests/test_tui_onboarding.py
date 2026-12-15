@@ -32,7 +32,7 @@ async def _wait_for(pilot, predicate, attempts=40):
 
 
 def _fake_run_agent_factory():
-    async def fake_run_agent(cfg, role_name, system, history, *args, **kwargs):
+    async def fake_run_agent(cfg, prompt, *args, **kwargs):
         emit = kwargs.get("emit")
         if emit:
             emit(events.ToolStart(call_id="c1", name="bash", args_preview="bash  $ pwd"))
@@ -50,7 +50,7 @@ async def test_full_wizard_flow_writes_config_and_returns_true(monkeypatch):
         return True, "connected"
 
     monkeypatch.setattr(onboarding, "validate_key", fake_validate_key)
-    monkeypatch.setattr(loop, "run_agent", _fake_run_agent_factory())
+    monkeypatch.setattr(loop, "ask", _fake_run_agent_factory())
 
     app = OnboardingApp()
     async with app.run_test() as pilot:
@@ -149,7 +149,7 @@ async def test_prove_step_failure_offers_retry_and_continue(monkeypatch):
         raise RuntimeError("network unreachable")
 
     monkeypatch.setattr(onboarding, "validate_key", fake_validate_key)
-    monkeypatch.setattr(loop, "run_agent", failing_run_agent)
+    monkeypatch.setattr(loop, "ask", failing_run_agent)
 
     app = OnboardingApp()
     async with app.run_test() as pilot:

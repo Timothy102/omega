@@ -28,7 +28,7 @@ async def fake_run_agent(*a, **kw):
 async def test_onboard_anthropic_writes_working_config(monkeypatch):
     queue_input(monkeypatch, ["1", ""])  # provider: Anthropic; model: default (opus)
     queue_getpass(monkeypatch, "sk-ant-test")
-    monkeypatch.setattr(loop, "run_agent", fake_run_agent)
+    monkeypatch.setattr(loop, "ask", fake_run_agent)
 
     await onboarding.run_plain()
 
@@ -51,7 +51,7 @@ async def test_onboard_anthropic_writes_working_config(monkeypatch):
 async def test_onboard_openrouter_writes_working_config(monkeypatch):
     queue_input(monkeypatch, ["2", ""])  # provider: OpenRouter; model: default (opus)
     queue_getpass(monkeypatch, "or-test-key")
-    monkeypatch.setattr(loop, "run_agent", fake_run_agent)
+    monkeypatch.setattr(loop, "ask", fake_run_agent)
 
     await onboarding.run_plain()
 
@@ -69,7 +69,7 @@ async def test_onboard_openrouter_writes_working_config(monkeypatch):
 async def test_onboard_other_openai_compatible_asks_for_url_and_model(monkeypatch):
     queue_input(monkeypatch, ["4", "https://api.example.com/v1", "big-model-v1"])
     queue_getpass(monkeypatch, "example-key")
-    monkeypatch.setattr(loop, "run_agent", fake_run_agent)
+    monkeypatch.setattr(loop, "ask", fake_run_agent)
 
     await onboarding.run_plain()
 
@@ -95,7 +95,7 @@ async def test_onboard_merges_into_existing_config(monkeypatch, tmp_path):
 
     queue_input(monkeypatch, ["1", ""])
     queue_getpass(monkeypatch, "sk-ant-test")
-    monkeypatch.setattr(loop, "run_agent", fake_run_agent)
+    monkeypatch.setattr(loop, "ask", fake_run_agent)
 
     await onboarding.run_plain()
 
@@ -117,7 +117,7 @@ async def test_onboard_survives_probe_failure(monkeypatch):
     async def failing_run_agent(*a, **kw):
         raise RuntimeError("network unreachable")
 
-    monkeypatch.setattr(loop, "run_agent", failing_run_agent)
+    monkeypatch.setattr(loop, "ask", failing_run_agent)
 
     await onboarding.run_plain()  # must not raise
 

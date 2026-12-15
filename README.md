@@ -24,22 +24,25 @@ token — src/auth.py:88 raises Forbidden instead of Unauthorized.
   change your machine asks first; a small set of things is refused outright.
 - **Sessions.** Every turn is saved. Resume with `--continue`, list with
   `omega sessions`.
-- **MCP, without the token cost.** Connect Linear, Notion, Sentry and friends.
-  Their tools stay out of the prompt until the model searches for them —
-  85 connected tools cost ~700 tokens instead of ~38,000.
-- **Subagents.** Delegate wide searches to a cheaper model and get back a
-  summary, so raw output never enters your main context. Their tool activity
-  streams into your transcript as it happens; several run in parallel.
-- **Context that doesn't fill up.** Any tool result over 4k chars is written to
-  disk and the model sees a preview plus a `fetch_result` handle. Compaction
-  exists but rarely triggers.
+- **Every MCP server Claude Code has, by default.** Same machine, same servers,
+  nothing to set up. Their tools stay out of the prompt until the model
+  searches for them, so a hundred of them cost next to nothing.
+- **Prompt caching that holds.** Nothing ahead of the conversation ever changes
+  between steps, so each request reuses the one before it.
+- **Subagents.** `fast` and `mid` ones search and reason; a `worker` edits. They
+  run in parallel or in the background, always come back with what they found,
+  and can be resumed with their context intact.
+- **Context that doesn't fill up.** Big tool results go to a file the model can
+  search. Old ones are folded away before a summary is ever needed.
+- **Steer it while it works.** Type at any time; it reads your message at its
+  next step.
 - **It can ask you things.** An `ask_user` tool blocks the turn on a real
   question with arrow-key options, instead of guessing.
 - **Persistent memory.** A local knowledge graph (SQLite + FTS5), scoped per
   project and globally, with background consolidation.
-- **A terminal UI.** Bare `omega` opens a full-screen TUI: transcript, live
-  activity panel, status bar with token usage. `omega "prompt"` stays plain
-  text for scripts and pipes.
+- **A terminal UI.** Bare `omega` opens it: sessions on the left, the
+  conversation in the middle, everything the agent did folded into one line you
+  can open. `omega "prompt"` stays plain text for scripts and pipes.
 
 ## Install
 
@@ -192,39 +195,20 @@ TUI. Piped or non-interactive invocations get the original plain `input()`
 prompts instead. `omega setup` opens the fuller browser flow (multiple roles,
 MCP servers, latency benchmarking) any time after.
 
-In the TUI: `/plan` and `/build` switch modes, `/model` picks a model,
-`/memory-gc` consolidates memory, `/quit` or ctrl-d exits, ctrl-c abandons
-the current turn without losing the session, up/down walk input history,
-ctrl-o opens the model picker. Permission prompts and `ask_user` questions
-open as modals — arrow keys and enter, or type a free-text answer.
+In the app, type `/` for every command and `@` for files; `/help` lists the
+keys. The ones worth knowing:
 
-Session and edit-safety commands (TUI only):
-
-- `/cost` — this session's tokens (in/out/cache) and USD, by model when more
-  than one was used, priced from `omega.eval.prices`.
-- `/export [path]` — writes the transcript as Markdown to `path`, or
-  `~/.omega/sessions/<id>/transcript.md` by default, and prints where it went.
-- `/compact` — forces compaction now instead of waiting for the token
-  threshold, and shows the resulting note.
-- `/undo [n]` — reverts the working tree to the checkpoint from `n` turns ago
-  (default 1), after a y/n/always confirm.
-- `/diff` — shows the working-tree diff since the last checkpoint in a modal.
-- `/theme system|light|dark` — `system` (the default) paints nothing of its
-  own, so omega takes the terminal's background, text colour and palette and
-  looks light or dark along with it; `light` and `dark` force a painted
-  palette instead. Remembered in `~/.omega/ui.json`.
-- `/verify` — runs this project's auto-detected checks (tests/lint/types) and
-  reports pass/fail per check.
-- `/sessions` — lists this directory's other sessions in a modal; enter
-  resumes the selected one in place, replacing the current history.
-
-`/undo`, `/diff`, and `/verify` depend on `checkpoint.py`/`verify.py`; if
-those aren't present in a build they print a dim "not available in this
-build" instead of erroring.
+- **enter** while it works hands your message over at the next step; **esc**
+  takes it back, and stops the turn when there is nothing to take back
+- **shift+tab** switches between build, plan and discuss
+- **ctrl+o** picks the model, `/effort` how hard it thinks
+- **ctrl+b** shows or hides sessions, **ctrl+g** details (cost, files, git)
+- `/mcp` signs in to integrations and switches them on or off
+- `/diff` shows everything changed in this session, `/undo` takes a turn back
 
 ## Context and artifacts
 
-Every tool result is checked at dispatch: anything over 4,000 characters is
+Every tool result is checked at dispatch: anything over 20,000 characters is
 written to `~/.omega/sessions/<id>/artifacts/` and replaced in the
 conversation with a head+tail preview and an id. The model calls
 `fetch_result(id, offset, limit)` to page through the rest — so a huge test
@@ -253,10 +237,15 @@ reach your shell.
 
 ## MCP
 
-`omega connections` manages MCP servers: a catalog of ~45 well-known ones
-(Linear, Notion, GitHub, Postgres, Stripe, ...), whatever's already found in
-your Claude Code config, and whatever you've configured yourself. Remote
-servers proxy through `mcp-remote`, which owns the OAuth dance.
+omega uses the servers Claude Code has: global ones, this project's, and those
+from its plugins. A repo's own `.mcp.json` is listed but stays off until you
+switch it on, since it runs commands the repo's author chose. Set
+`"mcpImport": false` in `~/.omega/config.json` to use only your own.
+
+Reading and ordinary changes run without asking. Deleting, sending, paying,
+deploying, merging and raw SQL ask first.
+
+Sign in from the app with `/mcp`, or manage servers from the shell:
 
 ```bash
 omega connections                    # table: name, state, tools, auth, source, last used
@@ -269,15 +258,9 @@ omega connections enable|disable linear
 omega connections remove linear
 ```
 
-Connecting an OAuth server opens an authorize-me URL; `omega connections
-connect` prints it and waits, so re-run it once you've clicked through.
-
 Connected tools are *deferred*: they don't appear in the prompt at all. The
-model calls `find_tools("linear issues")` to discover them and `call_tool` to
-run one. Enabled servers connect **lazily** — the first `find_tools`/`call_tool`
-of a session connects everything not yet connected, in parallel, with
-failures recorded instead of raised. `omega --mcp` is still there for connecting
-everything eagerly at startup instead.
+model calls `find_tools("linear issues")` to discover them and `call_tool` to run one.
+Servers connect when first needed; one that fails is reported, not raised.
 
 Add your own server directly in `~/.omega/config.json` if you'd rather skip the
 CLI:

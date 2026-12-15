@@ -284,11 +284,7 @@ def _fit(name: str, result: str) -> str:
     if name not in _INLINE and SESSION_ID is not None:
         from .. import artifacts
         result = artifacts.offload_if_large(result, SESSION_ID)
-    if len(result) <= MAX_INLINE_CHARS:
-        return result
-    marker = (f"\n[inline result capped at {MAX_INLINE_CHARS} chars; narrow "
-              f"the query or page with offset/limit for more]")
-    return result[:MAX_INLINE_CHARS - len(marker)] + marker
+    return truncate(result)
 
 
 from . import ask, catalog, files, results, search, shell, web  # noqa: E402

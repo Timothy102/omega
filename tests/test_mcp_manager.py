@@ -1,23 +1,20 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
 from mcp.types import TextContent
+from mcp.types import Tool as McpTool
 
 from omega import config, mcp, tools
 
 AUTH_URL = "https://example.com/oauth/authorize?token=abc123"
 
 
-@dataclass
-class FakeTool:
-    name: str
-    description: str = "a fake tool"
-    inputSchema: dict[str, Any] = field(default_factory=lambda: {"type": "object", "properties": {}})
+def FakeTool(name: str) -> McpTool:
+    return McpTool(name=name, inputSchema={"type": "object", "properties": {}})
 
 
 class FakeToolsResult:
@@ -80,6 +77,8 @@ async def isolate(tmp_path, monkeypatch):
     # Fresh, test-local dicts -- monkeypatch restores the real (shared,
     # process-lifetime) ones afterwards, so nothing leaks between tests.
     monkeypatch.setattr(mcp, "SERVERS", {})
+    monkeypatch.setattr(mcp, "CACHE", tmp_path / "tools.json")
+    monkeypatch.setattr(mcp.mcp_sources, "discover", lambda: {})
     monkeypatch.setattr(mcp, "LAST_USED", {})
     monkeypatch.setattr(mcp, "_REGISTERED", {})
     monkeypatch.setattr(tools, "REGISTRY", dict(tools.REGISTRY))
@@ -221,7 +220,7 @@ async def test_find_tools_triggers_lazy_connect_on_first_use(tmp_path):
     write_config(tmp_path, {"a": {"command": "echo", "args": ["ok"]}})
     assert "a" not in mcp.SERVERS
 
-    result = await tools._find_tools("thing")
+    result = await tools.catalog._find_tools("thing")
     assert "a" in mcp.SERVERS
     assert "get_thing" in result or "mcp__a__get_thing" in result
 
@@ -230,7 +229,7 @@ async def test_call_tool_triggers_lazy_connect_and_records_last_used(tmp_path):
     write_config(tmp_path, {"a": {"command": "echo", "args": ["ok"]}})
     assert "a" not in mcp.LAST_USED
 
-    out = await tools._call_tool("mcp__a__get_thing", {})
+    out = await tools.catalog._call_tool("mcp__a__get_thing", {})
     assert "called get_thing" in out
     assert "a" in mcp.LAST_USED
 

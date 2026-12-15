@@ -166,7 +166,7 @@ class Agent:
         offloaded, artifact = tools.offload_info(text)
         size = format.result_char_count(text, offloaded)
         self.emit(events.ToolEnd(
-            call_id=self._shown_id(r.call), name=r.call.name, result_preview=" ".join(text.split())[:120],
+            call_id=self._shown_id(r.call), name=r.call.name, result_preview=text[:4000],
             duration_s=took, offloaded=offloaded, artifact_id=artifact, result_chars=size,
             outcome=format.describe_outcome(r.call.name, text, took, offloaded, artifact, size)))
         return text

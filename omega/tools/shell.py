@@ -113,10 +113,10 @@ def _watch(job: Job, emit: events.Emit, loop: asyncio.AbstractEventLoop) -> None
     job.exit_code = job.proc.wait()
     note = f"[background] `{job.command[:200]}` ended.\n{job.report()}"
     try:
+        loop.call_soon_threadsafe(emit, events.JobFinished(id=job.id, exit_code=job.exit_code))
         loop.call_soon_threadsafe(inbox.push, note, job.id)
     except RuntimeError:
-        return  # the app has already closed
-    emit(events.JobFinished(id=job.id, exit_code=job.exit_code))
+        pass  # the app has already closed
 
 
 def _tail(path: Path, lines: int = 40) -> str:

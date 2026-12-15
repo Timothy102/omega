@@ -8,11 +8,6 @@ from ..config import Config
 from ..session import Message, Session
 from . import format
 
-_Checkpoint = getattr(events, "Checkpoint", None)
-_Verified = getattr(events, "Verified", None)
-_JobStarted = getattr(events, "JobStarted", None)
-_JobFinished = getattr(events, "JobFinished", None)
-
 console = Console()
 
 
@@ -87,19 +82,13 @@ def render(ev: events.Event) -> None:
             console.print(format.memory_consolidated(ev), highlight=False)
         case events.Error():
             console.print("\n" + format.error(ev), highlight=False)
-        case events.Done():
-            pass
-        case events.Usage():
-            pass
-        case events.ModelUsed():
-            pass
-        case _ if _Checkpoint is not None and isinstance(ev, _Checkpoint):
+        case events.Checkpoint():
             console.print(format.checkpoint(ev), highlight=False)
-        case _ if _Verified is not None and isinstance(ev, _Verified):
+        case events.Verified():
             console.print(format.verified(ev), highlight=False)
-        case _ if _JobStarted is not None and isinstance(ev, _JobStarted):
+        case events.JobStarted():
             console.print(format.job_started(ev), highlight=False)
-        case _ if _JobFinished is not None and isinstance(ev, _JobFinished):
+        case events.JobFinished():
             console.print(format.job_finished(ev), highlight=False)
 
 

@@ -36,9 +36,8 @@ def _make_repo(tmp_path: Path) -> Path:
     return repo
 
 
-async def _fake_run_agent_ok(cfg, role_name, system, history, tool_names=None,
-                             emit=None, max_rounds=1000, subagent_id=None, tier=None, role=None):
-    emit = emit or (lambda e: None)
+async def _fake_run_agent_ok(self):
+    emit, role, history = self.emit, self.role, self.history
     emit(events.ModelUsed(alias="opus", model="fake-model", provider="fake"))
     emit(events.Phase("waiting"))
     emit(events.ToolStart(call_id="c1", name="bash", args_preview="bash: echo hi"))
@@ -54,7 +53,7 @@ async def _fake_run_agent_ok(cfg, role_name, system, history, tool_names=None,
 
 @pytest.mark.asyncio
 async def test_run_one_passing_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(loop, "run_agent", _fake_run_agent_ok)
+    monkeypatch.setattr(loop.Agent, "run", _fake_run_agent_ok)
     repo = _make_repo(tmp_path)
     task = Task(name="t1", prompt="do it", check="test -f f.txt", repo=str(repo),
                timeout_s=30, mode="build")
@@ -70,12 +69,12 @@ async def test_run_one_passing_check(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert result.tool_calls == {"bash": 1}
     assert result.turns == 2
     assert result.cost_usd == pytest.approx(100 / 1_000_000 * 4.0 + 20 / 1_000_000 * 20.0)
-    assert result.manifest is not None and len(result.manifest.rounds) == 2
+    assert result.manifest is not None and len(result.manifest.rounds) == 1
 
 
 @pytest.mark.asyncio
 async def test_run_one_failing_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(loop, "run_agent", _fake_run_agent_ok)
+    monkeypatch.setattr(loop.Agent, "run", _fake_run_agent_ok)
     repo = _make_repo(tmp_path)
     task = Task(name="t2", prompt="do it", check="exit 1", repo=str(repo),
                timeout_s=30, mode="build")
@@ -92,12 +91,11 @@ async def test_run_one_failing_check(tmp_path: Path, monkeypatch: pytest.MonkeyP
 @pytest.mark.asyncio
 async def test_run_one_timeout_marks_failed_without_running_check(tmp_path: Path,
                                                                    monkeypatch: pytest.MonkeyPatch):
-    async def slow(cfg, role_name, system, history, tool_names=None, emit=None,
-                   max_rounds=1000, subagent_id=None, tier=None, role=None):
+    async def slow(_self):
         await asyncio.sleep(5)
         return "never"
 
-    monkeypatch.setattr(loop, "run_agent", slow)
+    monkeypatch.setattr(loop.Agent, "run", slow)
     repo = _make_repo(tmp_path)
     task = Task(name="t3", prompt="do it", check="true", repo=str(repo),
                timeout_s=1, mode="build")
@@ -115,7 +113,7 @@ async def test_run_one_timeout_marks_failed_without_running_check(tmp_path: Path
 @pytest.mark.asyncio
 async def test_run_suite_repeats_and_cleans_up_workspaces(tmp_path: Path,
                                                            monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(loop, "run_agent", _fake_run_agent_ok)
+    monkeypatch.setattr(loop.Agent, "run", _fake_run_agent_ok)
     repo = _make_repo(tmp_path)
     task = Task(name="t4", prompt="do it", check="true", repo=str(repo), timeout_s=30, mode="build")
     work_root = tmp_path / "work"
