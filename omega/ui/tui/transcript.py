@@ -26,15 +26,31 @@ _PAINT_EVERY = 0.08
 _MAX_REPLAYED = 200
 
 
+_LONG = 400
+
+
 class Headline(Static):
-    """What you said."""
+    """What you said. Something pasted in shows its start until clicked."""
 
     DEFAULT_CSS = """
     Headline { height: auto; margin: 1 0; border-left: thick $accent; padding-left: 2; text-style: bold; }
     """
 
     def __init__(self, text: str) -> None:
-        super().__init__(text, markup=False)
+        self._text = text
+        self._short = len(text) > _LONG or text.count("\n") > 6
+        super().__init__(self._shown())
+
+    def _shown(self) -> str:
+        if not self._short:
+            return format.esc(self._text)
+        start = "\n".join(self._text[:_LONG].splitlines()[:6]).rstrip()
+        return f"{format.esc(start)}… [not bold dim]{len(self._text):,} characters, click to read[/]"
+
+    def on_click(self) -> None:
+        if len(self._text) > _LONG or self._text.count("\n") > 6:
+            self._short = not self._short
+            self.update(self._shown())
 
 
 class Code(MarkdownFence):
@@ -120,8 +136,10 @@ class Transcript(VerticalScroll):
 
     def offer(self, sessions: list[session.Session], pick: Callable[[str], None]) -> None:
         for box in self.query("Empty #recent"):
+            box.remove_children()
             box.mount(*[Static("[dim]Pick up where you left off[/]", classes="tips")][:len(sessions)],
-                      *(Row(f"[dim]{age(s.updated):<11}[/]{format.esc(titles.of(s))}", partial(pick, s.id))
+                      *(Row(f"[dim]{age(s.updated):<11}[/]{format.esc(format.truncate_right(titles.of(s), 60))}  "
+                            f"[dim]{s.turns} message{'s' if s.turns != 1 else ''}[/]", partial(pick, s.id))
                         for s in sessions))
 
     def clear(self) -> None:

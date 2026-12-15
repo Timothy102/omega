@@ -43,39 +43,36 @@ def append(session_id: str, ev: events.Event, turn: int) -> None:
         pass
 
 
+_REPLAYED = {t.__name__: t for t in (events.ToolStart, events.ToolEnd, events.Usage, events.ModelUsed,
+                                     events.MemoryWrite, events.Verified)}
+
+
 @dataclass
 class Replay:
-    """What a UI needs from the trace to re-render a stored session faithfully:
-    when each turn started, how each tool call ended (real duration/outcome),
-    and the token totals per model so `/cost` survives a resume."""
-    turn_started: dict[int, float] = field(default_factory=dict)
-    tool_ends: dict[str, events.ToolEnd] = field(default_factory=dict)
-    usage_totals: dict[str, dict[str, int]] = field(default_factory=dict)
-    last_model: tuple[str | None, str] | None = None
+    """What a UI needs to show a stored session as it was: every event that
+    still means something afterwards, in order."""
+    past: list[events.Event] = field(default_factory=list)
+
+    @property
+    def tool_ends(self) -> dict[str, events.ToolEnd]:
+        return {e.call_id: e for e in self.past if isinstance(e, events.ToolEnd)}
 
 
 def replay_context(session_id: str) -> Replay:
     out = Replay()
-    end_fields = events.ToolEnd.__dataclass_fields__
+    alias: str | None = None
     for row in _read(session_id):
-        out.turn_started.setdefault(int(row.get("turn", 0)), float(row.get("t", 0)))
-        kind = row.get("type")
-        if kind == "ToolEnd":
-            try:
-                out.tool_ends[str(row["call_id"])] = events.ToolEnd(
-                    **{k: row[k] for k in end_fields if k in row})
-            except (KeyError, TypeError):
-                continue
-        elif kind == "ModelUsed":
-            out.last_model = (row.get("alias"), str(row.get("model", "?")))
-        elif kind == "Usage":
-            alias = (out.last_model[0] or out.last_model[1]) if out.last_model else "?"
-            totals = out.usage_totals.setdefault(
-                alias, {"prompt": 0, "completion": 0, "cache_read": 0, "cache_write": 0})
-            totals["prompt"] += int(row.get("prompt_tokens", 0))
-            totals["completion"] += int(row.get("completion_tokens", 0))
-            totals["cache_read"] += int(row.get("cache_read", 0))
-            totals["cache_write"] += int(row.get("cache_write", 0))
+        kind = _REPLAYED.get(str(row.get("type")))
+        if kind is None:
+            continue
+        if kind is events.ModelUsed:
+            alias = row.get("alias") or row.get("model")
+        elif kind is events.Usage and not row.get("alias"):
+            row["alias"] = alias  # traces from before usage named its model
+        try:
+            out.past.append(kind(**{k: v for k, v in row.items() if k in kind.__dataclass_fields__}))
+        except TypeError:
+            continue  # written by a version with other fields
     return out
 
 

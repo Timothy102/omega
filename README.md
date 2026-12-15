@@ -202,7 +202,9 @@ keys. The ones worth knowing:
   takes it back, and stops the turn when there is nothing to take back
 - **shift+tab** switches between build, plan and discuss
 - **ctrl+o** picks the model, `/effort` how hard it thinks
-- **ctrl+b** shows or hides sessions, **ctrl+g** details (cost, files, git)
+- **ctrl+b** shows or hides sessions, **ctrl+g** the panel: what fills the
+  context window, files used, the memory graph, git (`/context`, `/files`,
+  `/memory`, `/git`); it opens by itself in a wide window
 - `/mcp` signs in to integrations and switches them on or off
 - `/diff` shows everything changed in this session, `/undo` takes a turn back
 

@@ -10,9 +10,9 @@ from .config import Config
 _ASK = """Name this coding session in 2 to 5 words, like a tab title: what is being worked on, not how or \
 that someone asked. Keep PR and ticket numbers. Sentence case, no quotes, no full stop. Reply with the name only.
 
-<first_message>
+<messages_from_the_user>
 {prompt}
-</first_message>"""
+</messages_from_the_user>"""
 _PULL = re.compile(r"https?://github\.com/[^/\s]+/([^/\s]+)/(?:pull|issues)/(\d+)[^\s,]*")
 _URL = re.compile(r"https?://(?:www\.)?([^\s,]+)")
 _FILLER = re.compile(r"^(?:(?:ok(?:ay)?|so|hey|listen(?: up)?|please|now|can you|could you|help me(?: to)?|"
@@ -33,6 +33,12 @@ def tidy(prompt: str) -> str:
 
 def of(sess: session.Session) -> str:
     return sess.title or tidy(sess.first_prompt(400))
+
+
+def digest(history: list[session.Message]) -> str:
+    """Openers are often just a link; the next messages say what it was about."""
+    said = [str(m.get("content") or "") for m in history if m.get("role") == "user" and not session.is_marker(m)]
+    return "\n---\n".join(text[:1500] for text in said[:3])
 
 
 async def ask(cfg: Config, prompt: str) -> str:

@@ -102,7 +102,7 @@ def test_render_timeline_tolerates_a_truncated_trailing_line(tmp_path):
     assert "Done" in out
 
 
-def test_replay_context_collects_turn_starts_tool_ends_and_usage_per_model():
+def test_replay_context_keeps_what_still_matters_and_names_each_usage():
     trace.append("s", events.ModelUsed(alias="astra", model="openai/gpt-6", provider="x"), turn=1)
     trace.append("s", events.ToolStart(call_id="c1", name="bash", args_preview="bash  $ ls"), turn=1)
     trace.append("s", events.ToolEnd(call_id="c1", name="bash", result_preview="ok", duration_s=2.3,
@@ -111,13 +111,10 @@ def test_replay_context_collects_turn_starts_tool_ends_and_usage_per_model():
     trace.append("s", events.Usage(prompt_tokens=50, completion_tokens=5, used=55, limit=1000,
                                    cache_read=7), turn=2)
     ctx = trace.replay_context("s")
-    assert set(ctx.turn_started) == {1, 2} and ctx.turn_started[1] <= ctx.turn_started[2]
     assert ctx.tool_ends["c1"].duration_s == 2.3 and ctx.tool_ends["c1"].outcome == "→ 2.3s"
-    assert ctx.usage_totals == {"astra": {"prompt": 150, "completion": 15,
-                                          "cache_read": 7, "cache_write": 0}}
-    assert ctx.last_model == ("astra", "openai/gpt-6")
+    assert [e.alias for e in ctx.past if isinstance(e, events.Usage)] == ["astra", "astra"]
 
 
 def test_replay_context_without_a_trace_is_empty():
     ctx = trace.replay_context("nope")
-    assert ctx.turn_started == {} and ctx.tool_ends == {} and ctx.usage_totals == {}
+    assert ctx.past == [] and ctx.tool_ends == {}

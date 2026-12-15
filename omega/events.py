@@ -33,6 +33,7 @@ class ToolStart:
     args_preview: str
     subagent_id: str | None = None
     tier: str | None = None
+    path: str = ""  # as given, when the call is about one file; the preview shortens it
 
 
 @dataclass(frozen=True)

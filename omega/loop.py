@@ -150,7 +150,7 @@ class Agent:
         if blocked:
             self.emit(events.RetryBlocked(name=call.name, attempts=blocked[1]))
         self.emit(events.ToolStart(call_id=self._shown_id(call), name=call.name, args_preview=_preview(call),
-                                   subagent_id=self.subagent_id, tier=self.tier))
+                                   subagent_id=self.subagent_id, tier=self.tier, path=_path(call)))
         return _Running(call, asyncio.create_task(self._execute(call, blocked[0] if blocked else None)))
 
     async def _execute(self, call: ToolCall, blocked: str | None) -> tuple[str, float]:
@@ -227,6 +227,13 @@ async def _cancel(running: list[_Running]) -> None:
     for r in running:
         r.task.cancel()
     await asyncio.gather(*(r.task for r in running), return_exceptions=True)
+
+
+def _path(call: ToolCall) -> str:
+    try:
+        return str(call.args().get("path") or "")
+    except Exception:
+        return ""
 
 
 def _preview(call: ToolCall) -> str:

@@ -92,7 +92,8 @@ class Session:
         DIR.mkdir(parents=True, exist_ok=True)
         self.updated = time.time()
         data = asdict(self)
-        data.pop("recovered", None)  # a fact about this load, not the session
+        for elsewhere in ("recovered", "title"):  # this load's, and `save_title`'s
+            data.pop(elsewhere, None)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1))
         tmp.replace(self.path)
@@ -122,6 +123,21 @@ class Session:
             for msg in history:
                 f.write(json.dumps(msg) + "\n")
         tmp.replace(path)
+
+
+def save_title(session_id: str, title: str) -> None:
+    """Beside the session, not in it: naming an old one must neither bump its
+    date nor race whoever has it open."""
+    path = DIR / session_id / "title"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(title)
+
+
+def _title(session_id: str) -> str:
+    try:
+        return (DIR / session_id / "title").read_text()
+    except OSError:
+        return ""
 
 
 def log_message(session_id: str, msg: Message) -> None:
@@ -159,6 +175,7 @@ def load(sid: str) -> Session:
     known = set(Session.__dataclass_fields__)
     sess = Session(**{k: v for k, v in raw.items() if k in known})
     sess.recovered = 0
+    sess.title = _title(sess.id) or sess.title
 
     jsonl = DIR / f"{sess.id}.jsonl"
     if jsonl.exists():
@@ -191,7 +208,9 @@ def all_sessions() -> list[Session]:
     out = []
     for p in DIR.glob("*.json"):
         try:
-            out.append(Session(**json.loads(p.read_text())))
+            sess = Session(**json.loads(p.read_text()))
+            sess.title = _title(sess.id) or sess.title
+            out.append(sess)
         except Exception:
             continue
     return sorted(out, key=lambda s: s.updated, reverse=True)
@@ -220,7 +239,7 @@ def render_list(limit: int = 20, cwd: str | None = None, numbered: bool = False)
     import shutil
     cols = shutil.get_terminal_size((80, 24)).columns
     num = "#   " if numbered else ""
-    lines = [f"{num}{'ID':<22}{'AGE':>6}{'TURNS':>6}  {'CWD':<24}PROMPT"]
+    lines = [f"{num}{'ID':<22}{'AGE':>6}{'TURNS':>6}  {'CWD':<24}SESSION"]
     for i, s in enumerate(rows, 1):
         age = now - s.updated
         ago = (f"{age/86400:.0f}d" if age > 86400 else
@@ -230,7 +249,7 @@ def render_list(limit: int = 20, cwd: str | None = None, numbered: bool = False)
             cwd = "…" + cwd[-22:]
         num = f"{i:<4}" if numbered else ""
         lines.append(f"{num}{s.id:<22}{ago:>6}{s.turns:>6}  {cwd:<24}"
-                     f"{s.first_prompt(200)}")
+                     f"{s.title or s.first_prompt(200)}")
     # hard-truncate: a wrapped row makes the list unreadable and unparseable
     # Stay strictly under the terminal width: a line of exactly `cols` chars
     # still wraps in some terminals.

@@ -3,11 +3,13 @@ model/session pickers, and diff/checkpoint views."""
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Any
 
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
+from textual.content import Content
 from textual.highlight import highlight
 from textual.message import Message
 from textual.screen import ModalScreen
@@ -19,7 +21,8 @@ from ...config import Model
 from .. import format
 from . import theme
 
-_DIALOG_CSS = """
+_FILE_CHARS = 200_000
+DIALOG_CSS = """
 Vertical#dialog {
     width: 100%;
     max-width: 96;
@@ -45,7 +48,7 @@ def _what(args: dict[str, Any]) -> str:
 class ConfirmScreen(ModalScreen[bool]):
     """y/n/a, default deny. Sits at the bottom so the reason stays in view."""
 
-    DEFAULT_CSS = _DIALOG_CSS + """
+    DEFAULT_CSS = DIALOG_CSS + """
     ConfirmScreen { align: center bottom; }
     ConfirmScreen #detail { height: auto; max-height: 16; margin-top: 1; }
     ConfirmScreen #answers { margin-top: 1; link-style: none; }
@@ -101,7 +104,7 @@ class AskUserScreen(ModalScreen[str]):
     """Mirrors `ui.plain.ask_user`'s contract: returns the selected label(s)
     joined by ", ", free text, or "(no answer)"."""
 
-    DEFAULT_CSS = _DIALOG_CSS + """
+    DEFAULT_CSS = DIALOG_CSS + """
     AskUserScreen { align: center bottom; }
     AskUserScreen #options { height: auto; max-height: 16; margin-top: 1; }
     AskUserScreen #freetext { margin-top: 1; }
@@ -173,7 +176,7 @@ class ModelPickerScreen(ModalScreen[str | None]):
     """`/model` with no argument: pick a catalog alias. Returns the chosen
     alias, or None on cancel."""
 
-    DEFAULT_CSS = _DIALOG_CSS + """
+    DEFAULT_CSS = DIALOG_CSS + """
     ModelPickerScreen { align: center bottom; }
     ModelPickerScreen #models { height: auto; max-height: 24; margin-top: 1; }
     """
@@ -240,9 +243,9 @@ class DiffScreen(ModalScreen[None]):
     `diff_text` given directly, `/diff`'s checkpoint diff (no `gitlog` fetch,
     `repo` unused)."""
 
-    DEFAULT_CSS = _DIALOG_CSS + """
+    DEFAULT_CSS = DIALOG_CSS + """
     DiffScreen { align: center bottom; }
-    DiffScreen #dialog { max-width: 140; }
+    DiffScreen #dialog { max-width: 100%; padding: 1 4; }
     DiffScreen #diff-body { height: auto; max-height: 34; margin-top: 1; }
     """
     BINDINGS = [Binding("escape", "close", show=False), Binding("q", "close", show=False)]
@@ -281,11 +284,38 @@ class DiffScreen(ModalScreen[None]):
         self.dismiss(None)
 
 
+class FileScreen(ModalScreen[bool]):
+    """One file, read-only. True asks for it to be mentioned in the message."""
+
+    DEFAULT_CSS = DIALOG_CSS + """
+    FileScreen { align: center bottom; }
+    FileScreen #dialog { max-width: 100%; padding: 1 4; }
+    FileScreen #file-body { height: auto; max-height: 34; margin-top: 1; }
+    """
+    BINDINGS = [Binding("escape,q", "dismiss(False)", show=False), Binding("a", "dismiss(True)", show=False)]
+
+    def __init__(self, path: Path) -> None:
+        super().__init__()
+        self._path = path
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static(f"[bold]{format.esc(self._path.name)}[/]  [dim]a add to message · esc close[/]")
+            yield VerticalScroll(Static(self._read()), id="file-body")
+
+    def _read(self) -> Content:
+        try:
+            with self._path.open(errors="replace") as f:
+                return highlight(f.read(_FILE_CHARS), path=str(self._path), theme=theme.Ink)
+        except OSError as e:
+            return Content(f"cannot open it: {e.strerror}")
+
+
 class SessionsScreen(ModalScreen[str | None]):
     """`/sessions`: pick one of this cwd's recent sessions to resume.
     Returns the chosen session id, or None on cancel."""
 
-    DEFAULT_CSS = _DIALOG_CSS + """
+    DEFAULT_CSS = DIALOG_CSS + """
     SessionsScreen { align: center bottom; }
     SessionsScreen #sessions-list { height: auto; max-height: 24; margin-top: 1; }
     """
@@ -325,7 +355,7 @@ _STATE = {"connected": ("●", "$success"), "configured": ("○", "$foreground")
 class ConnectionsScreen(ModalScreen[None]):
     """`/mcp`: every integration, with sign-in and an on/off switch."""
 
-    DEFAULT_CSS = _DIALOG_CSS + """
+    DEFAULT_CSS = DIALOG_CSS + """
     ConnectionsScreen { align: center bottom; }
     ConnectionsScreen #servers { height: auto; max-height: 24; margin-top: 1; }
     """

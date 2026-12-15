@@ -24,15 +24,19 @@ from .commands import COMMANDS, dispatch
 from .composer import Composer, Prompt, Suggestion
 from .history import InputHistory
 from .modals import AskUserScreen, ConfirmScreen, ModelPickerScreen
+from .panel import Details
+from .panel.parts import Mention, RunCommand
 from .rail import Rail
-from .sidebar import Sidebar
 from .status import LiveStatus
 from .transcript import Transcript, age
 
 _ROLE = {"build": "main", "plan": "plan", "discuss": "discuss"}
-# Columns the conversation keeps before a panel is allowed beside it.
-_MIN_WIDTH = {"rail": 100, "details": 130}
+# The narrowest window each panel fits beside the conversation in.
+_MIN_WIDTH = {"rail": 100, "details": 110}
+_BOTH = 144
+_ROOMY = 150  # enough to show the details without being asked
 _LONG_TURN = 20.0
+_NAMED_AT_ONCE = 6
 
 
 class OmegaApp(App[None]):
@@ -78,7 +82,7 @@ class OmegaApp(App[None]):
                     yield Transcript(id="transcript")
                     yield LiveStatus(id="live")
                     yield Composer(self._suggest, id="composer")
-            yield Sidebar(self.sess, self.meter, id="details")
+            yield Details(self.sess, self.meter, id="details")
 
     def on_mount(self) -> None:
         from . import HISTORY  # read now, so a test can point it elsewhere
@@ -89,9 +93,11 @@ class OmegaApp(App[None]):
         self.call_after_refresh(self.refresh_panels)  # now every panel exists
         self.run_worker(self._index_files, thread=True)
         self.run_worker(mcp.ensure_loaded())  # so the first search does not wait for it
+        self.run_worker(self._name_old_sessions(), exit_on_error=False)
 
     def on_unmount(self) -> None:
         inbox.ON_PUSH = None
+        self._name_terminal("")
 
     # ---- the parts ---------------------------------------------------------
 
@@ -104,8 +110,8 @@ class OmegaApp(App[None]):
         return self.query_one(Composer)
 
     @property
-    def details(self) -> Sidebar:
-        return self.query_one(Sidebar)
+    def details(self) -> Details:
+        return self.query_one(Details)
 
     @property
     def live(self) -> LiveStatus:
@@ -133,29 +139,52 @@ class OmegaApp(App[None]):
 
     def _layout(self, width: int | None = None) -> None:
         width = self.size.width if width is None else width
-        for panel in ("rail", "details"):
-            show = bool(self._prefs.get(panel)) and width >= _MIN_WIDTH[panel]
-            self.query_one(f"#{panel}").display = show
+        details = bool(self._prefs.get("details", width >= _ROOMY)) and width >= _MIN_WIDTH["details"]
+        rail = bool(self._prefs.get("rail")) and width >= (_BOTH if details else _MIN_WIDTH["rail"])
+        self.query_one("#details").display, self.query_one("#rail").display = details, rail
+        self.details.redraw()
 
     def action_panel(self, panel: str) -> None:
-        widget = self.query_one(f"#{panel}")
-        if not widget.display and self.size.width < _MIN_WIDTH[panel]:
+        opening = not self.query_one(f"#{panel}").display
+        if opening and self.size.width < _MIN_WIDTH[panel]:
             self.notify(f"Needs a window at least {_MIN_WIDTH[panel]} columns wide")
             return
-        self._remember(panel, not widget.display)
+        self._remember(panel, opening)
+        if opening and self.size.width < _BOTH:
+            self._remember("details" if panel == "rail" else "rail", False)
         self._layout()
+
+    def action_tab(self, tab: str) -> None:
+        if not self.details.display:
+            self.action_panel("details")
+        self.details.pick(tab)
+
+    def on_run_command(self, message: RunCommand) -> None:
+        self.run_worker(dispatch(self, message.text))
+
+    def on_mention(self, message: Mention) -> None:
+        prompt = self.composer.prompt
+        root = Path(self.sess.cwd).resolve()
+        path = message.path.relative_to(root) if message.path.is_relative_to(root) else message.path
+        prompt.put(f"{prompt.text}{' ' if prompt.text and not prompt.text.endswith(' ') else ''}@{path} ")
+        prompt.focus()
 
     # ---- sessions ----------------------------------------------------------
 
     def _show_session(self) -> None:
         transcript = self.transcript
+        replay = trace.replay_context(self.sess.id)
+        for ev in replay.past:
+            if isinstance(ev, events.Usage):
+                self.meter.add(ev)
+        self.details.use(self.sess, self.meter, replay.past)
         if self.history:
-            replay = trace.replay_context(self.sess.id)
-            self.meter.totals.update(replay.usage_totals)
             transcript.replay(self.history, replay)
             self.say(f"last active {age(self.sess.updated)} ago" if self.sess.updated else "resumed")
             if self.sess.cwd != os.getcwd():
                 self.say(session.cwd_mismatch_note(self.sess.cwd))
+            if not self.sess.title:
+                self.run_worker(self._name_new_session(), exit_on_error=False)
         else:
             transcript.show_empty()
             self.run_worker(self._offer_recent(), group="recent", exclusive=True)
@@ -176,7 +205,6 @@ class OmegaApp(App[None]):
         self.history = self.sess.history
         session.mark_resumed(self.history)
         self.meter = Meter()
-        self.run_worker(self.details.use(self.sess, self.meter))
         self.transcript.clear()
         self._show_session()
 
@@ -196,12 +224,14 @@ class OmegaApp(App[None]):
     def refresh_panels(self) -> None:
         self.run_worker(self.query_one(Rail).refresh_sessions(self.sess), group="rail", exclusive=True)
         self.run_worker(self._header(), group="header", exclusive=True)
-        self.details.refresh_git()
+        if self.details.active == "git":
+            self.details.redraw()
 
     async def _header(self) -> None:
         repo = next((d for d in (Path(self.sess.cwd), *Path(self.sess.cwd).parents) if (d / ".git").exists()), None)
         branch = await asyncio.to_thread(gitlog._branch, repo) if repo else ""
         title = format.truncate_right(titles.of(self.sess), 60) if self.history else "New session"
+        self._name_terminal(title if self.history else f"omega · {Path(self.sess.cwd).name}")
         self.query_one("#header", Static).update(
             f"[b not dim]{format.esc(title)}[/]  " + format.esc("  ".join(filter(None, (
                 format.abbrev_cwd(self.sess.cwd), branch)))))
@@ -315,7 +345,7 @@ class OmegaApp(App[None]):
         spent = self.meter.cost
         self.refresh_panels()
         if not self.sess.title:
-            self.run_worker(self._name_session(self.sess), exit_on_error=False)
+            self.run_worker(self._name_new_session(), exit_on_error=False)
         try:
             await loop.run_turn(self.cfg, self.history, mode=self.mode, emit=self.emit, model=self.model_alias)
         except asyncio.CancelledError:
@@ -346,10 +376,27 @@ class OmegaApp(App[None]):
         self.run_worker(dispatch(self, "/diff"))
 
     async def _name_session(self, sess: session.Session) -> None:
-        sess.title = await titles.ask(self.cfg, sess.first_prompt(4000))
-        if not self.working:  # otherwise the end of the turn saves it
-            sess.save()
+        sess.title = await titles.ask(self.cfg, titles.digest(sess.history))
+        if sess.title:
+            session.save_title(sess.id, sess.title)
+
+    async def _name_new_session(self) -> None:
+        await self._name_session(self.sess)
         self.refresh_panels()
+
+    async def _name_old_sessions(self) -> None:
+        nameless = [s for s in await self.other_sessions() if not s.title]
+        for at in range(0, len(nameless), _NAMED_AT_ONCE):
+            await asyncio.gather(*map(self._name_session, nameless[at:at + _NAMED_AT_ONCE]))
+            self.refresh_panels()
+            if not self.history:
+                await self._offer_recent()
+
+    def _name_terminal(self, title: str) -> None:
+        """The terminal's own tab, so a working omega shows from another one."""
+        if self._driver is not None:
+            clean = "".join(c for c in title if c.isprintable())
+            self._driver.write(f"\x1b]2;{'● ' if title and self.working else ''}{clean}\x07")
 
     def action_interrupt(self) -> None:
         if self._turn is not None:

@@ -293,6 +293,14 @@ def all_nodes(scope: str, include_superseded: bool = False, cwd: str | None = No
         conn.close()
 
 
+def all_edges(scope: str, cwd: str | None = None) -> list[tuple[str, str, str]]:
+    conn = connect(scope, cwd)
+    try:
+        return [(r["src"], r["dst"], r["relation"]) for r in conn.execute("SELECT src, dst, relation FROM edges")]
+    finally:
+        conn.close()
+
+
 def bump_since_consolidation(scope: str, cwd: str | None = None) -> None:
     conn = connect(scope, cwd)
     try:

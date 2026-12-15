@@ -12,6 +12,7 @@ class Meter:
     def __init__(self, totals: Totals | None = None) -> None:
         self.totals: Totals = totals or {}
         self.context: events.Usage | None = None  # the main agent's latest round
+        self.rounds: list[int] = []  # how full the window was after each
 
     def add(self, ev: events.Usage) -> None:
         row = self.totals.setdefault(ev.alias or "?",
@@ -22,14 +23,15 @@ class Meter:
         row["cache_write"] += ev.cache_write
         if ev.subagent_id is None:
             self.context = ev
+            self.rounds.append(ev.used)
 
-    @staticmethod
-    def _price(alias: str, row: dict[str, int]) -> float | None:
+    def price(self, alias: str) -> float | None:
+        row = self.totals[alias]
         return prices.estimate_cost(alias, row["prompt"], row["completion"], row["cache_read"], row["cache_write"])
 
     @property
     def cost(self) -> float:
-        return sum(self._price(alias, row) or 0.0 for alias, row in self.totals.items())
+        return sum(self.price(alias) or 0.0 for alias in self.totals)
 
     @property
     def cached(self) -> float:
@@ -42,7 +44,7 @@ class Meter:
             return "nothing spent yet"
         lines = []
         for alias, row in sorted(self.totals.items()):
-            price = self._price(alias, row)
+            price = self.price(alias)
             lines.append(f"{alias}: {format.fmt_num(row['prompt'])} in ({format.fmt_num(row['cache_read'])} cached), "
                          f"{format.fmt_num(row['completion'])} out · "
                          f"{'price unknown' if price is None else f'${price:.4f}'}")

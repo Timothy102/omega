@@ -17,6 +17,7 @@ from .. import format
 
 Suggestion = tuple[str, str]  # what to insert, what it is
 _SHOWN = 8
+_CELLS = 8  # in the context gauge
 _MODE_STYLE = {"plan": "$warning", "discuss": "$success"}
 
 
@@ -193,8 +194,9 @@ class Composer(Vertical):
         style = _MODE_STYLE.get(mode, "$foreground")
         self.query_one("#mode", Static).update(
             f"[{style}][@click=app.cycle_mode]{mode} ▾[/][/]  [dim]shift+tab[/]")
-        ring = "○◔◑◕●"[min(4, round(used * 4))] if used >= 0.02 else "○"
-        warn = "$warning" if used > 0.75 else "dim"
+        full = min(_CELLS, max(1, round(used * _CELLS))) if used else 0
+        color = "$warning" if used > 0.6 else "$foreground 60%"
+        window = f"[{color}]{'▰' * full}[/][$rule]{'▱' * (_CELLS - full)}[/] [{color}]{used:.0%}[/]"
         self.query_one("#model", Static).update(
             f"[@click=app.pick_model]{format.esc(model)} ▾[/]" + (f" [dim]{effort}[/]" if effort else "")
-            + f"  [{warn}]{ring} {used:.0%}[/]" + (f"  [dim]${cost:.2f}[/]" if cost >= 0.005 else ""))
+            + f"  [@click=app.tab('context')]{window}[/]" + (f"  [dim]${cost:.2f}[/]" if cost >= 0.005 else ""))

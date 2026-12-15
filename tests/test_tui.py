@@ -4,7 +4,8 @@ import asyncio
 import pytest
 
 import omega.ui.tui as tui
-from omega import config, events, inbox, loop, mcp, session, tools, trace
+from omega import config, context, events, inbox, loop, mcp, session, tools, trace
+from omega.ui import graph
 from omega.ui.tui import prefs
 from omega.ui.tui.activity import Activity, sentence
 from omega.ui.tui.transcript import Headline
@@ -140,3 +141,25 @@ async def test_the_rail_gives_way_in_a_narrow_window(app):
         await pilot.resize_terminal(80, 30)
         await pilot.pause()
         assert not app.query_one("#rail").display
+
+
+async def test_the_files_tab_remembers_across_a_restart(app, tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    trace.append(app.sess.id, events.ToolStart("1", "edit", "edit  a.py", path=str(tmp_path / "a.py")), 1)
+    trace.append(app.sess.id, events.ToolEnd("1", "edit", "", 0.1, False, outcome="→ Updated with 2 additions"), 1)
+    async with app.run_test(size=(160, 40)) as pilot:
+        app.action_tab("files")
+        await pilot.pause(0.3)
+        assert [(p.name, u.added) for p, u in app.details._files.touched.items()] == [("a.py", 2)]
+
+
+def test_every_node_gets_its_own_spot():
+    for count in (1, 2, 12, 40):
+        spots = graph.layout(count, [(0, i) for i in range(1, count)], 44, 24)
+        assert all(0 <= x < 44 and 0 <= y < 24 for x, y in spots)
+    assert len(set(graph.layout(12, [(0, i) for i in range(1, 12)], 44, 24))) == 12
+
+
+def test_context_parts_add_up_to_what_the_provider_counted():
+    parts = context.scale({"a": 300, "b": 100, "c": 0}, 80)
+    assert parts == {"a": 60, "b": 20}

@@ -12,6 +12,7 @@ from ... import checkpoint, compact, export, inbox, subagent, verify
 from ...memory import consolidate
 from . import theme
 from .modals import ConfirmScreen, ConnectionsScreen, DiffScreen, SessionsScreen
+from .panel.memory import MemoryScreen
 
 if TYPE_CHECKING:
     from .app import OmegaApp
@@ -160,9 +161,25 @@ async def _theme(app: OmegaApp, arg: str) -> None:
         app.say(f"/theme takes {', '.join(theme.CHOICES)}")
 
 
-@command("details", "show or hide the side panel")
-async def _details(app: OmegaApp, _arg: str) -> None:
-    app.action_panel("details")
+@command("context", "what is filling the window, and the cost")
+async def _context(app: OmegaApp, _arg: str) -> None:
+    app.action_tab("context")
+
+
+@command("files", "every file used here")
+async def _files(app: OmegaApp, _arg: str) -> None:
+    app.action_tab("files")
+
+
+@command("memory", "what omega remembers, as a graph")
+async def _memory(app: OmegaApp, _arg: str) -> None:
+    tab = app.details.memory
+    await app.push_screen_wait(MemoryScreen(tab.cwd, tab.since))
+
+
+@command("git", "changes and recent commits")
+async def _git(app: OmegaApp, _arg: str) -> None:
+    app.action_tab("git")
 
 
 @command("help", "this list")
@@ -170,7 +187,8 @@ async def _help(app: OmegaApp, _arg: str) -> None:
     rows = [(name, c.about) for name, c in COMMANDS.items()]
     keys = [("enter", "send; while working, goes in at the next step"), ("esc", "take back, clear, or stop"),
             ("shift+enter", "new line"), ("shift+tab", "switch mode"), ("ctrl+o", "model"),
-            ("ctrl+n", "new session"), ("ctrl+b", "sessions on the left"), ("ctrl+g", "details on the right"),
+            ("ctrl+n", "new session"), ("ctrl+b", "sessions on the left"),
+            ("ctrl+g", "context, files, memory and git on the right"),
             ("click a ▸ line", "see every step behind it"), ("ctrl+d", "quit")]
     app.say("\n".join(f"{a:<16}{b}" for a, b in [*rows, ("", ""), *keys]))
 
