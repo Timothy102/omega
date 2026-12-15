@@ -16,7 +16,8 @@ that someone asked. Keep PR and ticket numbers. Sentence case, no quotes, no ful
 _PULL = re.compile(r"https?://github\.com/[^/\s]+/([^/\s]+)/(?:pull|issues)/(\d+)[^\s,]*")
 _URL = re.compile(r"https?://(?:www\.)?([^\s,]+)")
 _FILLER = re.compile(r"^(?:(?:ok(?:ay)?|so|hey|listen(?: up)?|please|now|can you|could you|help me(?: to)?|"
-                     r"i (?:need|want) (?:you )?(?:to)?|we (?:are gonna|are going to|want to|need to))\b[\s,.:–-]*)+", re.I)
+                     r"i (?:need|want) (?:you )?(?:to)?|we (?:are gonna|are going to|want to|need to))\b[\s,.:–-]*)+",
+                     re.I)
 
 
 def _short(link: re.Match[str]) -> str:
