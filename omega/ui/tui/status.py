@@ -15,7 +15,7 @@ _VERB = {"waiting": "Thinking", "thinking": "Thinking", "streaming": "Writing", 
 
 class LiveStatus(Static):
     DEFAULT_CSS = """
-    LiveStatus { height: 1; display: none; padding: 0 3; text-wrap: nowrap; text-overflow: ellipsis; }
+    LiveStatus { height: 1; display: none; margin-bottom: 1; padding: 0 2; text-wrap: nowrap; text-overflow: ellipsis; }
     LiveStatus.-on { display: block; }
     """
 

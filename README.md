@@ -40,9 +40,9 @@ token — src/auth.py:88 raises Forbidden instead of Unauthorized.
   question with arrow-key options, instead of guessing.
 - **Persistent memory.** A local knowledge graph (SQLite + FTS5), scoped per
   project and globally, with background consolidation.
-- **A terminal UI.** Bare `omega` opens it: sessions on the left, the
-  conversation in the middle, everything the agent did folded into one line you
-  can open. `omega "prompt"` stays plain text for scripts and pipes.
+- **A terminal UI.** Bare `omega` opens it: one column, your
+  messages as headlines, everything the agent did folded into one line you can
+  open. Sessions are behind ctrl+b. `omega "prompt"` stays plain text for scripts and pipes.
 
 ## Install
 

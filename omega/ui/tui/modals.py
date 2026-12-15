@@ -5,10 +5,10 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from rich.syntax import Syntax
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
+from textual.highlight import highlight
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
@@ -21,13 +21,13 @@ from . import theme
 
 _DIALOG_CSS = """
 Vertical#dialog {
-    width: 80%;
-    max-width: 100;
+    width: 100%;
+    max-width: 96;
     height: auto;
     max-height: 80%;
-    padding: 1 2;
-    border: round $accent;
-    background: $shade-1;
+    padding: 1 0;
+    border-top: heavy $accent;
+    background: $background;
 }
 """
 
@@ -66,7 +66,7 @@ class ConfirmScreen(ModalScreen[bool]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static(f"[yellow]Allow {self.tool_name}?[/yellow]  [dim]{format.esc(self.why)}[/dim]")
+            yield Static(f"[bold]Allow {self.tool_name}?[/]  [dim]{format.esc(self.why)}[/dim]")
             if self.detail:
                 yield VerticalScroll(Static(self.detail), id="detail")
             yield Static("[@click=screen.answer(True)][b]y[/] allow[/]   "
@@ -103,8 +103,8 @@ class AskUserScreen(ModalScreen[str]):
 
     DEFAULT_CSS = _DIALOG_CSS + """
     AskUserScreen { align: center bottom; }
-    AskUserScreen #options { height: auto; max-height: 16; margin-top: 1; border: none; }
-    AskUserScreen #freetext { margin-top: 1; border: round $rule; }
+    AskUserScreen #options { height: auto; max-height: 16; margin-top: 1; }
+    AskUserScreen #freetext { margin-top: 1; }
     """
     BINDINGS = [Binding("escape", "cancel", show=False)]
 
@@ -117,7 +117,7 @@ class AskUserScreen(ModalScreen[str]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static(f"[yellow]?[/yellow] {format.esc(self.question)}")
+            yield Static(f"[bold]{format.esc(self.question)}[/]")
             yield _AskOptionList(*self._render_options(), id="options")
             yield Input(placeholder="or type your own answer", id="freetext")
 
@@ -174,8 +174,8 @@ class ModelPickerScreen(ModalScreen[str | None]):
     alias, or None on cancel."""
 
     DEFAULT_CSS = _DIALOG_CSS + """
-    ModelPickerScreen { align: center middle; }
-    ModelPickerScreen #models { height: auto; max-height: 24; margin-top: 1; border: none; }
+    ModelPickerScreen { align: center bottom; }
+    ModelPickerScreen #models { height: auto; max-height: 24; margin-top: 1; }
     """
     BINDINGS = [Binding("escape", "cancel", show=False)]
 
@@ -191,7 +191,7 @@ class ModelPickerScreen(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static("[yellow]Choose a model[/yellow]  "
+            yield Static("[bold]Choose a model[/]  "
                          "[dim]alias · where it runs · context · $/Mtok in-out[/dim]")
             yield OptionList(*self.rows, id="models")
 
@@ -218,10 +218,11 @@ class ModelPickerScreen(ModalScreen[str | None]):
         entry = catalog.BY_ALIAS.get(alias)
         mark = "[b]›[/b]" if alias == self.current else " "
         alt = [p for p in catalog.providers_for(alias) if p != m.provider]
-        where = format.esc(m.provider) + (f" [dim](or {', '.join(alt)})[/dim]" if alt else "")
+        also = f" (or {', '.join(alt)})" if alt else ""
+        where = f"{format.esc(m.provider)}[dim]{also.ljust(34 - len(m.provider))}[/dim]"
         price = catalog.price_label(alias)
         ctx = f"{m.context // 1000}k" if m.context < 1_000_000 else f"{m.context / 1_048_576:.1f}M"
-        return (f"{mark} [b]{format.esc(alias):<15}[/b]{where:<34}"
+        return (f"{mark} [b]{format.esc(alias):<15}[/b]{where}"
                 f"{ctx:>6}{price:>14}\n"
                 f"   [dim]{format.esc(entry.purpose if entry else m.model)}[/dim]")
 
@@ -240,9 +241,9 @@ class DiffScreen(ModalScreen[None]):
     `repo` unused)."""
 
     DEFAULT_CSS = _DIALOG_CSS + """
-    DiffScreen { align: center middle; }
-    DiffScreen #dialog { width: 90%; max-width: 140; }
-    DiffScreen #diff-body { height: 30; max-height: 80%; }
+    DiffScreen { align: center bottom; }
+    DiffScreen #dialog { max-width: 140; }
+    DiffScreen #diff-body { height: auto; max-height: 34; margin-top: 1; }
     """
     BINDINGS = [Binding("escape", "close", show=False), Binding("q", "close", show=False)]
 
@@ -274,8 +275,7 @@ class DiffScreen(ModalScreen[None]):
         if not text:
             await body.mount(Static("[dim](no diff)[/dim]"))
             return
-        await body.mount(Static(Syntax(text, "diff", theme=theme.current_code_theme(self.app),
-                                       word_wrap=True)))
+        await body.mount(Static(highlight(text, language="diff", theme=theme.Ink)))
 
     def action_close(self) -> None:
         self.dismiss(None)
@@ -286,8 +286,8 @@ class SessionsScreen(ModalScreen[str | None]):
     Returns the chosen session id, or None on cancel."""
 
     DEFAULT_CSS = _DIALOG_CSS + """
-    SessionsScreen { align: center middle; }
-    SessionsScreen #sessions-list { height: auto; max-height: 24; margin-top: 1; border: none; }
+    SessionsScreen { align: center bottom; }
+    SessionsScreen #sessions-list { height: auto; max-height: 24; margin-top: 1; }
     """
     BINDINGS = [Binding("escape", "cancel", show=False)]
 
@@ -297,7 +297,7 @@ class SessionsScreen(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static("[yellow]Resume a session[/yellow]")
+            yield Static("[bold]Resume a session[/]")
             yield OptionList(*self._render_options(), id="sessions-list")
 
     def on_mount(self) -> None:
@@ -318,16 +318,16 @@ class SessionsScreen(ModalScreen[str | None]):
         self.dismiss(None)
 
 
-_STATE = {"connected": ("●", "green"), "configured": ("○", "default"), "needs_auth": ("!", "yellow"),
-          "error": ("✗", "red"), "disabled": ("–", "dim")}
+_STATE = {"connected": ("●", "$success"), "configured": ("○", "$foreground"), "needs_auth": ("!", "$warning"),
+          "error": ("✗", "$error"), "disabled": ("–", "dim")}
 
 
 class ConnectionsScreen(ModalScreen[None]):
     """`/mcp`: every integration, with sign-in and an on/off switch."""
 
     DEFAULT_CSS = _DIALOG_CSS + """
-    ConnectionsScreen { align: center middle; }
-    ConnectionsScreen #servers { height: auto; max-height: 24; margin-top: 1; border: none; }
+    ConnectionsScreen { align: center bottom; }
+    ConnectionsScreen #servers { height: auto; max-height: 24; margin-top: 1; }
     """
     BINDINGS = [Binding("escape", "dismiss", show=False),
                 Binding("space", "switch", show=False, priority=True)]

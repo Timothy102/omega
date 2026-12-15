@@ -65,7 +65,9 @@ class _Spinner(Static):
 def _base_screen_css(title: str) -> str:
     return f"""
     {title} {{ align: center middle; }}
-    {title} #panel {{ width: 76; height: auto; padding: 1 2; }}
+    {title} #panel {{ width: 76; height: auto; padding: 1 2; border-top: heavy $accent; }}
+    {title} OptionList, {title} OptionList:focus, {title} Input, {title} Input:focus {{
+        background: transparent; border: none; padding: 0; margin-top: 1; }}
     """
 
 
@@ -104,7 +106,7 @@ class ProviderScreen(WizardScreen):
             yield StepIndicator(2)
             yield Static("[bold]Provider[/bold]")
             yield OptionList(*self._options(), id="providers")
-            yield Static("[red]base URL must start with http:// or https://[/red]", id="url-error")
+            yield Static("[$error]base URL must start with http:// or https://[/]", id="url-error")
             yield Input(placeholder="https://api.example.com/v1", id="base-url")
 
     def on_mount(self) -> None:
@@ -123,7 +125,7 @@ class ProviderScreen(WizardScreen):
     def _options(self) -> list[Option]:
         rendered = []
         for key, label, desc, env in onboarding.PROVIDER_INFO:
-            found = "  [green]· key found in environment[/green]" if env and os.environ.get(env) else ""
+            found = "  [$success]· key found in environment[/]" if env and os.environ.get(env) else ""
             rendered.append(Option(f"{label}{found}\n[dim]{desc}[/dim]", id=key))
         return rendered
 
@@ -173,7 +175,7 @@ class KeyScreen(WizardScreen):
     def on_input_submitted(self, message: Input.Submitted) -> None:
         key = message.value.strip() or (self._env_key or "")
         if not key:
-            self.query_one("#key-result", Static).update("[red]enter a key[/red]")
+            self.query_one("#key-result", Static).update("[$error]enter a key[/]")
             return
         self.query_one("#key-result", Static).update("")
         self.run_worker(self._validate(key), exclusive=True, thread=False)
@@ -188,11 +190,11 @@ class KeyScreen(WizardScreen):
         assert app.choice is not None
         ok, msg = await onboarding.validate_key(app.choice, key)
         if ok:
-            spinner.stop("[green]✓ connected[/green]")
+            spinner.stop("[$success]✓ connected[/]")
             app.choice.provider["apiKey"] = key
             app.push_screen(ModelScreen())
         else:
-            spinner.stop(f"[red]✗ {msg[:120]}[/red]")
+            spinner.stop(f"[$error]✗ {msg[:120]}[/]")
             panel.mount(Static("", id="key-result"))
 
 
@@ -315,12 +317,12 @@ class ProveScreen(WizardScreen):
             cfg = config.load()
             await loop.ask(cfg, onboarding.PROBE_PROMPT, emit)
             elapsed = time.monotonic() - started
-            spinner.stop(f"[green]✓ working — {tool_calls} tool calls · "
-                        f"{tokens_used} tokens · {elapsed:.0f}s[/green]")
+            spinner.stop(f"[$success]✓ working — {tool_calls} tool calls · "
+                        f"{tokens_used} tokens · {elapsed:.0f}s[/]")
             await asyncio.sleep(0.6)
             cast(OnboardingApp, self.app).push_screen(DoneScreen())
         except Exception as e:
-            spinner.stop(f"[red]✗ {type(e).__name__}: {e}[/red]"[:200])
+            spinner.stop(f"[$error]✗ {type(e).__name__}: {e}[/]"[:200])
             self.query_one("#prove-hint", Static).update(
                 "[dim]config is saved; press r to retry or enter to continue anyway[/dim]")
 
@@ -355,8 +357,8 @@ class DoneScreen(WizardScreen):
 class OnboardingApp(App[bool]):
     def __init__(self) -> None:
         super().__init__()
-        self.register_theme(theme.SYSTEM_THEME)
-        self.theme = theme.SYSTEM_THEME.name
+        self.register_theme(theme.THEMES[0])
+        self.theme = theme.THEMES[0].name
         self.choice: onboarding._Choice | None = None
         self.main_alias = ""
         self.cheap_alias = ""

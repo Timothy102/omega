@@ -7,7 +7,7 @@ import omega.ui.tui as tui
 from omega import config, events, inbox, loop, mcp, session, tools, trace
 from omega.ui.tui import prefs
 from omega.ui.tui.activity import Activity, sentence
-from omega.ui.tui.transcript import Bubble
+from omega.ui.tui.transcript import Headline
 
 PROVIDER = config.Provider("p", "http://x", "K")
 CFG = config.Config(roles={r: config.Role("m", PROVIDER, 1000, None, "a") for r in ("main", "plan", "discuss")},
@@ -69,7 +69,7 @@ async def test_news_from_the_background_wakes_an_idle_agent(app, monkeypatch):
         inbox.push("[background] agent x finished.", "x")
         await pilot.pause()
         assert woken == ["[background] agent x finished."]
-        assert not app.query(Bubble)
+        assert not app.query(Headline)
 
 
 async def test_text_that_looks_like_markup_is_shown_as_typed(app, monkeypatch):
@@ -101,7 +101,7 @@ async def test_switching_sessions_moves_everything_to_the_other_one(app, monkeyp
         app.open_session(other.id)
         await pilot.pause(0.3)
         assert (tools.SESSION_ID, app.model_alias) == (other.id, "b")
-        assert len(app.query(Bubble)) == 1
+        assert len(app.query(Headline)) == 1
 
 
 async def test_effort_and_model_apply_to_the_next_turn(app):
@@ -135,6 +135,7 @@ async def test_a_stored_session_shows_the_same_activity(app):
 
 async def test_the_rail_gives_way_in_a_narrow_window(app):
     async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.press("ctrl+b")
         assert app.query_one("#rail").display
         await pilot.resize_terminal(80, 30)
         await pilot.pause()

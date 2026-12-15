@@ -177,8 +177,7 @@ async def main() -> None:
     # A one-shot prompt always uses ui/plain.py, even from a real terminal;
     # the TUI only replaces the bare interactive REPL.
     if not prompt and sys.stdin.isatty() and sys.stdout.isatty():
-        from .ui.tui import OmegaApp, theme
-        theme.detect()
+        from .ui.tui import OmegaApp
         app = OmegaApp(cfg, sess, mode, history, model_alias=sess.model_override)
         if not yolo:
             tools.CONFIRM = app.confirm

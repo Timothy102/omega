@@ -22,13 +22,13 @@ TAB_IDS = ["tab-session", "tab-git", "tab-connections"]
 TAB_LABELS = {"tab-session": "session", "tab-git": "git", "tab-connections": "connections"}
 _TAB_GAP = 3
 
-_STATUS_COLOR = {"M": "yellow", "A": "green", "D": "red", "R": "yellow", "?": "dim"}
+_STATUS_COLOR = {"M": "$warning", "A": "$success", "D": "$error", "R": "$warning", "?": "dim"}
 
 _STATE_GLYPH = {
-    "connected": ("●", "green"),
+    "connected": ("●", "$success"),
     "configured": ("○", "dim"),
-    "needs_auth": ("⚠", "yellow"),
-    "error": ("✗", "red"),
+    "needs_auth": ("⚠", "$warning"),
+    "error": ("✗", "$error"),
     "disabled": ("⊘", "dim"),
 }
 
@@ -76,7 +76,7 @@ def _files_block(files: dict[str, set[str]], limit: int = 15) -> str:
     rows = []
     for path, kinds in list(files.items())[:limit]:
         mark = "".join(sorted(kinds)).ljust(2)
-        color = "yellow" if "W" in kinds else "cyan"
+        color = "$warning" if "W" in kinds else "$accent"
         rows.append(f"[{color}]{mark}[/{color}] {format.esc(path)}")
     more = len(files) - limit
     text = "\n".join(rows)
@@ -202,7 +202,7 @@ class GitTab(VerticalScroll):
         changes = await gitlog.working_tree_async(repo)
         commits = await gitlog.recent_commits_async(repo, limit=10)
         width = self.size.width or 28
-        dirty = "  [yellow]●[/yellow] [dim]dirty[/dim]" if repo.dirty else ""
+        dirty = "  [$warning]●[/] [dim]dirty[/dim]" if repo.dirty else ""
         self.mount(Static(f"[bold]{format.esc(repo.name)}[/bold]  "
                           f"[dim]{format.esc(repo.branch)}[/dim]{dirty}"))
         self.mount(Static(_section("changes", width)))
@@ -307,7 +307,7 @@ class _TabStrip(Static):
 
 class Sidebar(Container):
     DEFAULT_CSS = """
-    Sidebar { width: 40; background: $shade-1; padding: 1 1 0 1; }
+    Sidebar { width: 40; background: $background; padding: 1 1 0 1; }
     Sidebar ContentSwitcher { height: 1fr; margin-top: 1; }
     """
 

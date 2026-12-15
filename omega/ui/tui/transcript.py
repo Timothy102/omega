@@ -1,38 +1,46 @@
-"""The conversation: your messages on the right, the agent's prose on the
-left, and everything it did folded into single lines between them."""
+"""The conversation, one column: your messages as headlines, the agent's prose
+under them, and everything it did folded into single lines between."""
 from __future__ import annotations
 
 import json
 import time
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from textual.app import ComposeResult
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Vertical, VerticalScroll
+from textual.content import Content
+from textual.highlight import highlight
 from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import Markdown, Static
+from textual.widgets._markdown import MarkdownFence
 
-from ... import events, session, trace
+from ... import events, session, titles, trace
 from .. import format
+from . import theme
 from .activity import Activity, Row, edits
 
 _PAINT_EVERY = 0.08
 _MAX_REPLAYED = 200
 
 
-class Bubble(Horizontal):
+class Headline(Static):
+    """What you said."""
+
     DEFAULT_CSS = """
-    Bubble { height: auto; align-horizontal: right; margin: 0 0 1 8; }
-    Bubble > Static { width: auto; max-width: 100%; background: $shade-2; padding: 1 2; }
+    Headline { height: auto; margin: 1 0; border-left: thick $accent; padding-left: 2; text-style: bold; }
     """
 
     def __init__(self, text: str) -> None:
-        super().__init__()
-        self._text = text
+        super().__init__(text, markup=False)
 
-    def compose(self) -> ComposeResult:
-        yield Static(self._text, markup=False)
+
+class Code(MarkdownFence):
+    @classmethod
+    def highlight(cls, code: str, language: str, ansi: bool = False, dark: bool = True) -> Content:
+        return highlight(code, language=language or None, theme=theme.Ink)
 
 
 class Prose(Markdown):
@@ -44,10 +52,11 @@ class Prose(Markdown):
         color: $foreground; text-style: bold; background: transparent;
         content-align: left middle; border: none; margin: 0 0 1 0; padding: 0;
     }
-    Prose MarkdownFence, Prose MarkdownFence > Label { background: $shade-1; }
+    Prose MarkdownFence, Prose MarkdownFence > Label { background: $code !important; }
     Prose MarkdownFence { margin: 0 0 1 0; padding: 1 2; }
     Prose MarkdownFence > Label { padding: 0; }
     """
+    BLOCKS = {**Markdown.BLOCKS, "fence": Code, "code_block": Code}
 
     def __init__(self, text: str = "") -> None:
         super().__init__(text)
@@ -65,14 +74,30 @@ class Prose(Markdown):
             self.append(text)
 
 
-class Empty(Static):
-    DEFAULT_CSS = "Empty { height: 100%; content-align: center middle; text-align: center; }"
+_TIPS = (("shift+tab", "plan before building"), ("@", "point at a file"), ("/mcp", "your integrations"),
+         ("ctrl+b", "all sessions"))
+
+
+class Empty(Vertical):
+    """A new session: what you can pick up again, what to know."""
+
+    DEFAULT_CSS = """
+    Empty { height: 100%; align-vertical: middle; }
+    Empty Headline { margin: 0; }
+    Empty #recent { height: auto; }
+    Empty .tips { margin-top: 1; }
+    """
+
+    def compose(self) -> ComposeResult:
+        yield Headline("What are we building?")
+        yield Vertical(id="recent")
+        yield Static("\n".join(f"[$accent]{key:<11}[/][dim]{what}[/]" for key, what in _TIPS), classes="tips")
 
 
 class Transcript(VerticalScroll):
     DEFAULT_CSS = """
     Transcript { height: 1fr; padding: 0 2; scrollbar-size-vertical: 1; }
-    Transcript > .end { margin-bottom: 1; }
+    Transcript > .end { margin-bottom: 1; border-top: solid $rule; }
     Transcript > .note { margin-bottom: 1; color: $text-muted; }
     """
 
@@ -90,11 +115,14 @@ class Transcript(VerticalScroll):
         self.query(Empty).remove()
         self.mount(widget)
 
-    def show_empty(self, where: str) -> None:
-        tips = (("shift+tab", "plan before building"), ("@", "point at a file"), ("/mcp", "your integrations"),
-                ("enter", "while it works, steer it"))
-        rows = "\n".join(f"[$accent]{key:>9}[/]  [dim]{what:<26}[/]" for key, what in tips)
-        self.mount(Empty(f"[bold]What are we building?[/]\n[dim]{format.esc(where)}[/]\n\n{rows}"))
+    def show_empty(self) -> None:
+        self.mount(Empty())
+
+    def offer(self, sessions: list[session.Session], pick: Callable[[str], None]) -> None:
+        for box in self.query("Empty #recent"):
+            box.mount(*[Static("[dim]Pick up where you left off[/]", classes="tips")][:len(sessions)],
+                      *(Row(f"[dim]{age(s.updated):<11}[/]{format.esc(titles.of(s))}", partial(pick, s.id))
+                        for s in sessions))
 
     def clear(self) -> None:
         self._break()
@@ -109,7 +137,7 @@ class Transcript(VerticalScroll):
 
     def user(self, text: str) -> None:
         self._break()
-        self._add(Bubble(text))
+        self._add(Headline(text))
         self.anchor()
 
     def prose(self, delta: str) -> None:
@@ -128,7 +156,7 @@ class Transcript(VerticalScroll):
 
     def note(self, markup: str) -> None:
         self._break()
-        self._add(Static(markup, classes="note"))
+        self._add(Static(theme.tint(markup.strip()), classes="note"))
 
     def dim(self, text: str) -> None:
         self.note(format.esc(text))
@@ -149,7 +177,7 @@ class Transcript(VerticalScroll):
             return
         took = f"{seconds:.0f}s" if seconds < 60 else f"{seconds // 60:.0f}m {seconds % 60:.0f}s"
         bits = [took, *([changed] if changed else []), *([f"${cost:.2f}"] if cost >= 0.005 else [])]
-        self._add(Row(f"[dim]─ {' · '.join(bits)}{' · see diff' if changed else ''}[/]",
+        self._add(Row(f"[dim]{' · '.join(bits)}{' · see diff' if changed else ''}[/]",
                       show_diff if changed else lambda: None, classes="end"))
 
     # ---- what it did -----------------------------------------------------

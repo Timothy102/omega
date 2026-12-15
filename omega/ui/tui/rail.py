@@ -1,4 +1,4 @@
-"""The left rail: start something new, see which agents are working, go back
+"""The left rail, ctrl+b: start something new, see which agents are working, go back
 to an earlier session."""
 from __future__ import annotations
 
@@ -29,14 +29,14 @@ def _when(updated: float) -> str:
 
 class Rail(Vertical):
     DEFAULT_CSS = """
-    Rail { width: 34; background: $shade-1; padding: 1 1 0 1; }
+    Rail { width: 34; padding: 1 1 0 1; }
     Rail .title { text-style: dim; margin-top: 1; }
     Rail #agents { height: auto; display: none; }
     Rail #agents.-on { display: block; }
     Rail #sessions { height: 1fr; scrollbar-size-vertical: 1; }
     Rail #sessions > Row { padding: 0 1; }
     Rail #sessions > .title { padding: 0 1; }
-    Rail #sessions > .-current { background: $shade-3; text-style: bold; }
+    Rail #sessions > .-current { color: $accent; text-style: bold; }
     """
 
     class Open(Message):

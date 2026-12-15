@@ -13,6 +13,7 @@ from textual.widgets import Static
 
 from ... import events
 from .. import format
+from . import theme
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
@@ -149,7 +150,7 @@ class Call(Row):
         if self.open and self.end is not None:
             for line in format.preview_lines(self.start.name, self.end.result_preview, limit=40):
                 style = format.diff_style(line) if self.start.name in format.DIFF_RESULT_TOOLS else "dim"
-                lines.append(f"    [{style}]{format.esc(line)}[/]")
+                lines.append(theme.tint(f"    [{style}]") + f"{format.esc(line)}[/]")
         self.update("\n".join(lines))
 
 

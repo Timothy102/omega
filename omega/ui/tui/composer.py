@@ -17,7 +17,7 @@ from .. import format
 
 Suggestion = tuple[str, str]  # what to insert, what it is
 _SHOWN = 8
-_MODE_STYLE = {"plan": "$warning", "discuss": "$accent"}
+_MODE_STYLE = {"plan": "$warning", "discuss": "$success"}
 
 
 class Prompt(TextArea):
@@ -97,7 +97,7 @@ class Suggest(Static):
     """Commands after `/`, files after `@`."""
 
     DEFAULT_CSS = """
-    Suggest { height: auto; display: none; margin: 0 1; padding: 1 2; background: $shade-1;
+    Suggest { height: auto; display: none; margin: 0 1; padding: 1 1 0 1;
               text-wrap: nowrap; text-overflow: ellipsis; }
     Suggest.-on { display: block; }
     """
@@ -148,10 +148,9 @@ class Suggest(Static):
 class Composer(Vertical):
     DEFAULT_CSS = """
     Composer { height: auto; }
-    Composer #queue { height: auto; display: none; padding: 0 3; color: $text-muted; }
+    Composer #queue { height: auto; display: none; padding: 0 2; margin-bottom: 1; color: $text-muted; }
     Composer #queue.-on { display: block; }
-    Composer #box { height: auto; margin: 0 1; padding: 0 1; border: round $rule; }
-    Composer #box:focus-within { border: round $accent; }
+    Composer #box { height: auto; margin: 0 2 1 2; padding-top: 1; border-top: heavy $accent; }
     Composer Prompt { height: auto; max-height: 12; background: transparent; border: none; padding: 0; }
     Composer Prompt .text-area--placeholder { text-style: dim; }
     Composer #bar { height: 1; margin-top: 1; }

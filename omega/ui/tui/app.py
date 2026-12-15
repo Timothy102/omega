@@ -36,13 +36,14 @@ _LONG_TURN = 20.0
 
 
 class OmegaApp(App[None]):
-    theme_choice = theme.DEFAULT  # read by get_css_variables before __init__ has run
     CSS = """
     #main { width: 1fr; }
-    #column { max-width: 110; height: 1fr; }
+    #column { max-width: 100; height: 1fr; }
     #centre { align-horizontal: center; height: 1fr; }
     #header { height: 1; margin-top: 1; padding: 0 2; margin-bottom: 1; text-style: dim;
               text-wrap: nowrap; text-overflow: ellipsis; }
+    OptionList, OptionList:focus { background: transparent; border: none; padding: 0; }
+    Input, Input:focus { background: transparent; border: none; padding: 0; height: 1; }
     """
     BINDINGS = [
         Binding("ctrl+c", "interrupt", show=False, priority=True),
@@ -64,9 +65,9 @@ class OmegaApp(App[None]):
         self.files: list[str] = []
         self._turn: Worker[None] | None = None
         self._prefs = prefs.load()
-        self.theme_choice = theme.normalize(self._prefs.get("theme"))
-        self.register_theme(theme.SYSTEM_THEME)
-        self.theme = theme.textual_theme(self.theme_choice)
+        for look in theme.THEMES:
+            self.register_theme(look)
+        self.theme = theme.normalize(self._prefs.get("theme"))
 
     def compose(self) -> ComposeResult:
         with Horizontal():
@@ -117,15 +118,9 @@ class OmegaApp(App[None]):
     def say(self, text: str) -> None:
         self.transcript.dim(text)
 
-    def get_css_variables(self) -> dict[str, str]:
-        return {**super().get_css_variables(), "rule": theme.rule_color(self.theme_choice),
-                "shade-1": theme.shade(self.theme_choice, 0.035), "shade-2": theme.shade(self.theme_choice, 0.07),
-                "shade-3": theme.shade(self.theme_choice, 0.11)}
-
     def set_theme_choice(self, choice: str) -> None:
-        self.theme_choice = theme.normalize(choice)
-        self.theme = theme.textual_theme(self.theme_choice)
-        self._remember("theme", self.theme_choice)
+        self.theme = theme.normalize(choice)
+        self._remember("theme", self.theme)
 
     def _remember(self, key: str, value: object) -> None:
         self._prefs[key] = value
@@ -138,8 +133,8 @@ class OmegaApp(App[None]):
 
     def _layout(self, width: int | None = None) -> None:
         width = self.size.width if width is None else width
-        for panel, wanted in (("rail", True), ("details", False)):
-            show = bool(self._prefs.get(panel, wanted)) and width >= _MIN_WIDTH[panel]
+        for panel in ("rail", "details"):
+            show = bool(self._prefs.get(panel)) and width >= _MIN_WIDTH[panel]
             self.query_one(f"#{panel}").display = show
 
     def action_panel(self, panel: str) -> None:
@@ -162,7 +157,8 @@ class OmegaApp(App[None]):
             if self.sess.cwd != os.getcwd():
                 self.say(session.cwd_mismatch_note(self.sess.cwd))
         else:
-            transcript.show_empty(format.abbrev_cwd(self.sess.cwd))
+            transcript.show_empty()
+            self.run_worker(self._offer_recent(), group="recent", exclusive=True)
         self._refresh()
         self.refresh_panels()
         self.composer.prompt.focus()
@@ -187,6 +183,9 @@ class OmegaApp(App[None]):
     async def other_sessions(self) -> list[session.Session]:
         rows = await asyncio.to_thread(session.all_sessions)
         return [s for s in rows if s.cwd == self.sess.cwd and s.id != self.sess.id][:40]
+
+    async def _offer_recent(self) -> None:
+        self.transcript.offer((await self.other_sessions())[:5], self.open_session)
 
     def on_rail_open(self, message: Rail.Open) -> None:
         self.open_session(message.session_id)

@@ -25,7 +25,7 @@ def _short(link: re.Match[str]) -> str:
 
 
 def tidy(prompt: str) -> str:
-    text = " ".join(_URL.sub(_short, _PULL.sub(r"\1#\2 ", prompt)).split()).lstrip("❯>#-* ")
+    text = " ".join(_URL.sub(_short, _PULL.sub(r" \1#\2 ", prompt)).split()).lstrip("❯>#-* ")
     text = _FILLER.sub("", text) or text
     text = text.replace(" ,", ",")
     return text if "#" in text.split(" ")[0] else text[:1].upper() + text[1:]
