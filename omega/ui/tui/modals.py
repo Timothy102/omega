@@ -14,7 +14,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from ... import catalog, events, gitlog, mcp, permissions, session
+from ... import catalog, events, gitlog, mcp, permissions, session, titles
 from ...config import Model
 from .. import format
 from . import theme
@@ -27,6 +27,7 @@ Vertical#dialog {
     max-height: 80%;
     padding: 1 2;
     border: round $accent;
+    background: $shade-1;
 }
 """
 
@@ -47,7 +48,7 @@ class ConfirmScreen(ModalScreen[bool]):
     DEFAULT_CSS = _DIALOG_CSS + """
     ConfirmScreen { align: center bottom; }
     ConfirmScreen #detail { height: auto; max-height: 16; margin-top: 1; }
-    ConfirmScreen #answers { margin-top: 1; }
+    ConfirmScreen #answers { margin-top: 1; link-style: none; }
     """
     BINDINGS = [
         Binding("y", "answer(True)", "Allow", show=True),
@@ -306,7 +307,7 @@ class SessionsScreen(ModalScreen[str | None]):
         rendered = []
         for s in self._sessions:
             ago = format.relative_age(time.time() - s.updated) if s.updated else "?"
-            text = f"{s.id:<22} {ago:>4} ago  {s.turns:>3} turns  {s.first_prompt(50)}"
+            text = f"{format.esc(format.truncate_right(titles.of(s), 60)):<62}[dim]{ago:>4} ago  {s.turns:>3} turns[/]"
             rendered.append(Option(text, id=f"sess-{s.id}"))
         return rendered
 

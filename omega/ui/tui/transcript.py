@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from typing import Any
 
 from textual.app import ComposeResult
@@ -14,7 +15,7 @@ from textual.widgets import Markdown, Static
 
 from ... import events, session, trace
 from .. import format
-from .activity import Activity
+from .activity import Activity, Row, edits
 
 _PAINT_EVERY = 0.08
 _MAX_REPLAYED = 200
@@ -23,7 +24,7 @@ _MAX_REPLAYED = 200
 class Bubble(Horizontal):
     DEFAULT_CSS = """
     Bubble { height: auto; align-horizontal: right; margin: 0 0 1 8; }
-    Bubble > Static { width: auto; max-width: 100%; border: round $rule; padding: 0 1; }
+    Bubble > Static { width: auto; max-width: 100%; background: $shade-2; padding: 1 2; }
     """
 
     def __init__(self, text: str) -> None:
@@ -43,8 +44,9 @@ class Prose(Markdown):
         color: $foreground; text-style: bold; background: transparent;
         content-align: left middle; border: none; margin: 0 0 1 0; padding: 0;
     }
-    Prose MarkdownFence { margin: 0 0 1 0; background: transparent; border-left: solid $rule; }
-    Prose MarkdownFence > Label { padding: 0 1; background: transparent; }
+    Prose MarkdownFence, Prose MarkdownFence > Label { background: $shade-1; }
+    Prose MarkdownFence { margin: 0 0 1 0; padding: 1 2; }
+    Prose MarkdownFence > Label { padding: 0; }
     """
 
     def __init__(self, text: str = "") -> None:
@@ -70,6 +72,7 @@ class Empty(Static):
 class Transcript(VerticalScroll):
     DEFAULT_CSS = """
     Transcript { height: 1fr; padding: 0 2; scrollbar-size-vertical: 1; }
+    Transcript > .end { margin-bottom: 1; }
     Transcript > .note { margin-bottom: 1; color: $text-muted; }
     """
 
@@ -78,6 +81,7 @@ class Transcript(VerticalScroll):
         self._prose: Prose | None = None
         self._activity: Activity | None = None
         self._agents: dict[str, Activity] = {}
+        self._turn: list[Activity] = []  # what the current turn has done
 
     def on_mount(self) -> None:
         self.anchor()
@@ -87,11 +91,15 @@ class Transcript(VerticalScroll):
         self.mount(widget)
 
     def show_empty(self, where: str) -> None:
-        self.mount(Empty(f"[bold]What are we building?[/]\n[dim]{format.esc(where)}[/]"))
+        tips = (("shift+tab", "plan before building"), ("@", "point at a file"), ("/mcp", "your integrations"),
+                ("enter", "while it works, steer it"))
+        rows = "\n".join(f"[$accent]{key:>9}[/]  [dim]{what:<26}[/]" for key, what in tips)
+        self.mount(Empty(f"[bold]What are we building?[/]\n[dim]{format.esc(where)}[/]\n\n{rows}"))
 
     def clear(self) -> None:
         self._break()
         self._agents.clear()
+        self._turn = []
         self.remove_children()
 
     def jump_to_end(self) -> None:
@@ -132,8 +140,17 @@ class Transcript(VerticalScroll):
             self._activity.finish()
         self._prose = self._activity = None
 
-    def idle(self) -> None:
+    def finish_turn(self, seconds: float, cost: float, show_diff: Callable[[], None]) -> None:
+        """One line to close a turn: how long, what changed, what it cost."""
         self._break()
+        changed = edits(self._turn)
+        self._turn = []
+        if seconds < 5 and not changed:
+            return
+        took = f"{seconds:.0f}s" if seconds < 60 else f"{seconds // 60:.0f}m {seconds % 60:.0f}s"
+        bits = [took, *([changed] if changed else []), *([f"${cost:.2f}"] if cost >= 0.005 else [])]
+        self._add(Row(f"[dim]─ {' · '.join(bits)}{' · see diff' if changed else ''}[/]",
+                      show_diff if changed else lambda: None, classes="end"))
 
     # ---- what it did -----------------------------------------------------
 
@@ -147,6 +164,7 @@ class Transcript(VerticalScroll):
         if self._activity is None:
             self._break()
             self._activity = Activity()
+            self._turn.append(self._activity)
             self._add(self._activity)
         self._activity.start(ev)
 
@@ -158,7 +176,11 @@ class Transcript(VerticalScroll):
 
     def agent_start(self, ev: events.SubagentSpawned) -> None:
         self._break()
+        before = self.children[-1] if self.children else None
+        if isinstance(before, Activity) and before.agent:
+            before.styles.margin = 0  # agents started together sit together
         self._agents[ev.subagent_id] = activity = Activity(ev)
+        self._turn.append(activity)
         self._add(activity)
 
     def agent_done(self, ev: events.SubagentDone) -> None:

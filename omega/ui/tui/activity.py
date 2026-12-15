@@ -82,6 +82,14 @@ def _name(path: str) -> str:
     return format.esc(path.rsplit("/", 1)[-1])
 
 
+def edits(activities: list[Activity]) -> str:
+    """Every file changed across these, agents' work included."""
+    ends = {call_id: end for a in activities for call_id, end in a.ends.items()}
+    done = [c for a in activities for c in a.calls
+            if c.name in ("edit", "write") and c.call_id in ends and not failed(ends[c.call_id])]
+    return _edits(done, ends) if done else ""
+
+
 def _edits(group: list[events.ToolStart], ends: dict[str, events.ToolEnd]) -> str:
     files: dict[str, list[int]] = {}
     for call in group:

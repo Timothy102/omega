@@ -97,7 +97,7 @@ class Suggest(Static):
     """Commands after `/`, files after `@`."""
 
     DEFAULT_CSS = """
-    Suggest { height: auto; display: none; margin: 0 1; padding: 0 1; border: round $rule;
+    Suggest { height: auto; display: none; margin: 0 1; padding: 1 2; background: $shade-1;
               text-wrap: nowrap; text-overflow: ellipsis; }
     Suggest.-on { display: block; }
     """
@@ -157,6 +157,7 @@ class Composer(Vertical):
     Composer #bar { height: 1; margin-top: 1; }
     Composer #mode { width: 1fr; text-wrap: nowrap; text-overflow: ellipsis; }
     Composer #model { width: auto; }
+    Composer #bar Static { link-style: none; link-color: $foreground; }
     """
 
     def __init__(self, suggest: Callable[[str, int], list[Suggestion]], *, id: str | None = None) -> None:

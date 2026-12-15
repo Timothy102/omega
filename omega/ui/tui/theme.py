@@ -9,6 +9,14 @@ palette. `light` and `dark` are Textual's painted palettes for anyone whose
 terminal disagrees with how they want omega to look."""
 from __future__ import annotations
 
+import os
+import re
+import select
+import sys
+import termios
+import time
+import tty
+
 from textual.theme import Theme
 
 CHOICES = ("system", "light", "dark")
@@ -57,12 +65,6 @@ SYSTEM_THEME = Theme(
 
 _TEXTUAL_THEME = {"system": SYSTEM_THEME.name, "light": "textual-light", "dark": "textual-dark"}
 
-# Hairlines: the sidebar divider and the idle input border. The system
-# flavour uses the palette's "bright black" (the grey every terminal reserves
-# for exactly this); the painted ones use a faint foreground tint that reads
-# the same on either background.
-_RULE = {"system": "ansi_bright_black", "light": "#00000026", "dark": "#ffffff26"}
-
 # Pygments styles for rich's `Markdown` code fences and `Syntax` blocks. The
 # system flavour's `ansi_dark` is rich's palette-only style: no painted block
 # background, so a code fence sits flat on the terminal like everything else.
@@ -78,7 +80,9 @@ def textual_theme(choice: str) -> str:
 
 
 def rule_color(choice: str) -> str:
-    return _RULE[normalize(choice)]
+    """Hairlines. Without a known background, the grey every palette has."""
+    shaded = shade(normalize(choice), 0.16)
+    return "ansi_bright_black" if shaded == "transparent" else shaded
 
 
 def code_theme(choice: str) -> str:
@@ -89,3 +93,41 @@ def current_code_theme(app: object) -> str:
     """The code theme for whichever app a widget is mounted in -- the
     onboarding wizard and any test harness app fall back to the system look."""
     return code_theme(str(getattr(app, "theme_choice", DEFAULT)))
+
+
+RGB = tuple[int, int, int]
+BACKGROUND: RGB | None = None  # the terminal's, once `detect` has asked
+
+
+def detect() -> None:
+    """Ask the terminal for its background colour (OSC 11), so shading can be
+    a step away from it in either direction. Silent terminals get no shading."""
+    global BACKGROUND
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    fd = sys.stdin.fileno()
+    before = termios.tcgetattr(fd)
+    answer = b""
+    try:
+        tty.setcbreak(fd)
+        os.write(sys.stdout.fileno(), b"\x1b]11;?\x1b\\")
+        deadline = time.monotonic() + 0.15
+        while not answer.endswith((b"\x07", b"\x1b\\")):
+            if not select.select([fd], [], [], max(0.0, deadline - time.monotonic()))[0]:
+                break
+            answer += os.read(fd, 64)
+    finally:
+        termios.tcsetattr(fd, termios.TCSANOW, before)
+    found = re.search(rb"rgb:([0-9a-f]+)/([0-9a-f]+)/([0-9a-f]+)", answer, re.I)
+    if found:
+        red, green, blue = (int(part[:2], 16) for part in found.groups())
+        BACKGROUND = red, green, blue
+
+
+def shade(choice: str, amount: float) -> str:
+    """The background moved `amount` of the way towards its text colour."""
+    base = {"light": (224, 224, 224), "dark": (18, 18, 18)}.get(choice, BACKGROUND)
+    if base is None:
+        return "transparent"
+    towards = 0 if sum(base) > 382 else 255
+    return "#" + "".join(f"{round(c + (towards - c) * amount):02x}" for c in base)

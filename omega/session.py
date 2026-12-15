@@ -50,6 +50,7 @@ class Session:
     history: list[Message] = field(default_factory=list)
     compactions: int = 0
     model_override: str | None = None
+    title: str = ""
     # Set by load() when the turn log (.jsonl) held more messages than the
     # last saved .json -- i.e. the process crashed mid-turn. Never persisted:
     # it describes this one load, not the session itself.

@@ -15,7 +15,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Static
 from textual.worker import Worker
 
-from ... import config, events, gitlog, inbox, loop, mcp, session, subagent, tools, trace
+from ... import config, events, gitlog, inbox, loop, mcp, session, subagent, titles, tools, trace
 from .. import composer as mentions
 from .. import format
 from ..meter import Meter
@@ -41,7 +41,7 @@ class OmegaApp(App[None]):
     #main { width: 1fr; }
     #column { max-width: 110; height: 1fr; }
     #centre { align-horizontal: center; height: 1fr; }
-    #header { height: 1; padding: 0 3; margin-bottom: 1; color: $text-muted;
+    #header { height: 1; margin-top: 1; padding: 0 2; margin-bottom: 1; text-style: dim;
               text-wrap: nowrap; text-overflow: ellipsis; }
     """
     BINDINGS = [
@@ -72,8 +72,8 @@ class OmegaApp(App[None]):
         with Horizontal():
             yield Rail(id="rail")
             with Vertical(id="main"):
-                yield Static("", id="header")
                 with Horizontal(id="centre"), Vertical(id="column"):
+                    yield Static("", id="header")
                     yield Transcript(id="transcript")
                     yield LiveStatus(id="live")
                     yield Composer(self._suggest, id="composer")
@@ -117,7 +117,9 @@ class OmegaApp(App[None]):
         self.transcript.dim(text)
 
     def get_css_variables(self) -> dict[str, str]:
-        return {**super().get_css_variables(), "rule": theme.rule_color(self.theme_choice)}
+        return {**super().get_css_variables(), "rule": theme.rule_color(self.theme_choice),
+                "shade-1": theme.shade(self.theme_choice, 0.035), "shade-2": theme.shade(self.theme_choice, 0.07),
+                "shade-3": theme.shade(self.theme_choice, 0.11)}
 
     def set_theme_choice(self, choice: str) -> None:
         self.theme_choice = theme.normalize(choice)
@@ -199,9 +201,9 @@ class OmegaApp(App[None]):
     async def _header(self) -> None:
         repo = next((d for d in (Path(self.sess.cwd), *Path(self.sess.cwd).parents) if (d / ".git").exists()), None)
         branch = await asyncio.to_thread(gitlog._branch, repo) if repo else ""
-        title = self.sess.first_prompt(60) if self.history else "New session"
+        title = format.truncate_right(titles.of(self.sess), 60) if self.history else "New session"
         self.query_one("#header", Static).update(
-            f"[b]{format.esc(title)}[/]  " + format.esc("  ".join(filter(None, (
+            f"[b not dim]{format.esc(title)}[/]  " + format.esc("  ".join(filter(None, (
                 format.abbrev_cwd(self.sess.cwd), branch)))))
 
     # ---- mode, model, effort -----------------------------------------------
@@ -310,7 +312,10 @@ class OmegaApp(App[None]):
 
     async def _run_turn(self) -> None:
         interrupted = False
+        spent = self.meter.cost
         self.refresh_panels()
+        if not self.sess.title:
+            self.run_worker(self._name_session(self.sess), exit_on_error=False)
         try:
             await loop.run_turn(self.cfg, self.history, mode=self.mode, emit=self.emit, model=self.model_alias)
         except asyncio.CancelledError:
@@ -320,7 +325,7 @@ class OmegaApp(App[None]):
         finally:
             took = self.live.elapsed
             self.emit(events.Phase("idle"))
-            self.transcript.idle()
+            self.transcript.finish_turn(took, self.meter.cost - spent, self._show_diff)
             if interrupted:
                 self.say("stopped")
             try:
@@ -336,6 +341,15 @@ class OmegaApp(App[None]):
         # only the user may start the agent again.
         if any(i.source == "user" or not interrupted for i in inbox.pending()):
             self._on_inbox()
+
+    def _show_diff(self) -> None:
+        self.run_worker(dispatch(self, "/diff"))
+
+    async def _name_session(self, sess: session.Session) -> None:
+        sess.title = await titles.ask(self.cfg, sess.first_prompt(4000))
+        if not self.working:  # otherwise the end of the turn saves it
+            sess.save()
+        self.refresh_panels()
 
     def action_interrupt(self) -> None:
         if self._turn is not None:

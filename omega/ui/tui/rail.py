@@ -3,42 +3,40 @@ to an earlier session."""
 from __future__ import annotations
 
 import asyncio
-import re
+import time
 from functools import partial
+from itertools import groupby
 
 from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.message import Message
 from textual.widgets import Static
 
-from ... import session, subagent
+from ... import session, subagent, titles
 from .. import format
 from .activity import Row, spinner
 from .transcript import age
 
 _SHOWN = 40
-_TITLE = 24
-_PULL = re.compile(r"https?://github\.com/[^/\s]+/([^/\s]+)/(?:pull|issues)/(\d+)\S*")
-_URL = re.compile(r"https?://(?:www\.)?(\S+)")
+_TITLE = 25
 
 
-def title(s: session.Session) -> str:
-    """The first words that say something: `backend#5229`, not
-    `https://github.com/dr-e…`."""
-    def short(link: re.Match[str]) -> str:
-        return "/".join(link[1].rstrip("/").split("/")[-3:])
-    text = _URL.sub(short, _PULL.sub(r"\1#\2 ", s.first_prompt(400))).lstrip("❯>#- ")
-    return format.truncate_right(text, _TITLE)
+def _when(updated: float) -> str:
+    midnight = time.mktime((*time.localtime()[:3], 0, 0, 0, 0, 0, -1))
+    return next((name for name, days in (("Today", 0), ("This week", 6), ("This month", 29))
+                 if updated >= midnight - days * 86400), "Older")
 
 
 class Rail(Vertical):
     DEFAULT_CSS = """
-    Rail { width: 32; border-right: solid $rule; padding: 0 1; }
+    Rail { width: 34; background: $shade-1; padding: 1 1 0 1; }
     Rail .title { text-style: dim; margin-top: 1; }
     Rail #agents { height: auto; display: none; }
     Rail #agents.-on { display: block; }
     Rail #sessions { height: 1fr; scrollbar-size-vertical: 1; }
-    Rail #sessions > .-current { text-style: bold; color: $accent; }
+    Rail #sessions > Row { padding: 0 1; }
+    Rail #sessions > .title { padding: 0 1; }
+    Rail #sessions > .-current { background: $shade-3; text-style: bold; }
     """
 
     class Open(Message):
@@ -49,9 +47,8 @@ class Rail(Vertical):
             self.session_id = session_id
 
     def compose(self) -> ComposeResult:
-        yield Row("[$accent]+[/] New session  [dim]ctrl+n[/]", lambda: self._open(None))
+        yield Row(" [$accent]+[/] New session  [dim]ctrl+n[/]", lambda: self._open(None))
         yield Static("", id="agents", classes="title")
-        yield Static("Sessions", classes="title")
         yield VerticalScroll(id="sessions")
 
     def on_mount(self) -> None:
@@ -75,10 +72,14 @@ class Rail(Vertical):
         listing = self.query_one("#sessions", VerticalScroll)
         async with listing.batch():
             await listing.remove_children()
-            await listing.mount(*(Row(
-                f"{format.esc(title(s).ljust(_TITLE))} [dim]{age(s.updated):>4}[/]", partial(self._open, s.id),
-                classes="-current" if s.id == current.id else None) for s in rows))
+            for name, group in groupby(rows, key=lambda s: _when(s.updated)):
+                await listing.mount(Static(name, classes="title"), *(self._row(s, current) for s in group))
+
+    def _row(self, s: session.Session, current: session.Session) -> Row:
+        name = format.truncate_right(titles.of(s), _TITLE).ljust(_TITLE)
+        return Row(f"{format.esc(name)} [dim]{age(s.updated):>4}[/]", partial(self._open, s.id),
+                   classes="-current" if s.id == current.id else None)
 
 
 def _task(run: subagent.Run) -> str:
-    return " ".join(str(run.history[0]["content"]).split())[:20] if run.history else ""
+    return run.title or (" ".join(str(run.history[0]["content"]).split())[:24] if run.history else "")

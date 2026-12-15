@@ -307,7 +307,7 @@ class _TabStrip(Static):
 
 class Sidebar(Container):
     DEFAULT_CSS = """
-    Sidebar { width: 40; border-left: solid $rule; padding: 0 1; }
+    Sidebar { width: 40; background: $shade-1; padding: 1 1 0 1; }
     Sidebar ContentSwitcher { height: 1fr; margin-top: 1; }
     """
 

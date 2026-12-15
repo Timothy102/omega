@@ -42,6 +42,7 @@ class Run:
     id: str
     kind: str
     role: Role
+    title: str = ""
     history: list[Message] = field(default_factory=list)
     task: asyncio.Task[str] | None = None
 
@@ -69,7 +70,8 @@ async def _work(cfg: Config, run: Run, task: str, emit: events.Emit, rounds: int
     kind = KINDS[run.kind]
     llm.CONVERSATION.set(f"{tools.SESSION_ID or 'omega'}-{run.id}")
     run.history.append({"role": "user", "content": task})
-    emit(events.SubagentSpawned(subagent_id=run.id, tier=run.kind, task_preview=" ".join(task.split())[:200],
+    emit(events.SubagentSpawned(subagent_id=run.id, tier=run.kind,
+                                task_preview=run.title or " ".join(task.split())[:200],
                                 model=run.role.alias or run.role.model))
     system = prompts.REVIEW if run.kind == "verify" else f"{kind.system}\n\n{prompts.context()}"
     agent = Agent(cfg, run.role, system, run.history, _allowed(kind),
@@ -98,12 +100,13 @@ def _so_far(history: list[Message]) -> str:
     "Give a task to another agent; returns its report. kind: 'fast' for lookups and wide searches, 'mid' for "
     "reasoning across files, 'worker' to make changes (build mode only). background=true returns at once and "
     "you are told when it finishes. `resume` continues an earlier agent by id, with its context intact.",
-    {"task": tools.S, "kind": {"type": "string", "enum": ["fast", "mid", "worker"]},
+    {"title": {**tools.S, "description": "2 to 5 words the user sees, e.g. 'Find redirect callers'"},
+     "task": tools.S, "kind": {"type": "string", "enum": ["fast", "mid", "worker"]},
      "model": {**tools.S, "description": "a configured model alias; omit for the kind's default"},
      "background": tools.B, "resume": tools.S},
-    ["task"])
+    ["title", "task"])
 async def _subagent(task: str, kind: str = "fast", model: str = "", background: bool = False,
-                    resume: str = "") -> str:
+                    resume: str = "", title: str = "") -> str:
     if CFG is None:
         return "error: subagent not wired"
     run = RUNS.get(resume)
@@ -114,6 +117,7 @@ async def _subagent(task: str, kind: str = "fast", model: str = "", background: 
         if model and model not in CFG.models:
             return f"error: no model {model!r}. Configured: {', '.join(sorted(CFG.models))}"
         run = Run(secrets.token_hex(3), kind, CFG.model(model) if model else CFG.role(KINDS[kind].role))
+    run.title = title or run.title
     if not KINDS[run.kind].reads_only and MODE != "build":
         return "error: a worker changes things, which is not permitted in this mode. Use 'fast' or 'mid'."
     RUNS[run.id] = run
@@ -141,5 +145,5 @@ def stop(agent_id: str) -> bool:
 
 async def review(cfg: Config, request: str, diff: str, emit: events.Emit) -> str:
     """"OK", or a numbered list of problems. Never raises."""
-    run = Run(secrets.token_hex(3), "verify", cfg.role(KINDS["verify"].role))
+    run = Run(secrets.token_hex(3), "verify", cfg.role(KINDS["verify"].role), "Review the changes")
     return await _work(cfg, run, f"Request:\n{request}\n\nDiff:\n{tools.truncate(diff, 60_000)}", emit, rounds=10)
