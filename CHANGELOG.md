@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.0] - 2026-12-28
+
+### Added
+- New terminal UI: one column, activity folded into single lines, sessions behind ctrl+b, and a side panel (ctrl+g) for context, files, the memory graph and git.
+- Steering: type while the agent works and it reads the message at its next step.
+- Dark and light themes that follow the OS by default (`/theme system`).
+- Model picker with each lab's logo, prices and context sizes; `omega models check` compares the catalog with the providers' live listings.
+- Every MCP server Claude Code has is available by default; sign in with `/mcp`.
+- Sessions get names.
+
+### Changed
+- Engine rewrite: a prompt prefix that never changes, so caching holds; tools as small modules; subagents that always report back and can be resumed.
+- Gemini 4 Neon is the default model on OpenRouter, and the catalog has the newest models per lab.
+- The README now says plainly that file edits and shell commands run without asking.
+
+### Fixed
+- `/undo`, `/diff`, automatic checks and the review pass silently did nothing in a repo where `.omega/` is gitignored, which omega itself does when it first saves a project memory.
+- Typing `/memory` and pressing enter opens the memory graph instead of completing to `/memory-gc`.
+
 ## [0.4.0] - 2026-09-11
 
 ### Added

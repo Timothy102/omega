@@ -2,65 +2,92 @@
 
 A fast, small coding agent for your terminal. Bring your own models.
 
-omega is a harness, not a model. It runs a tool-use loop against any
-OpenAI-compatible endpoint, so you choose what drives it — open-weights models,
-a hosted API, or a mix, with a different model for each job.
+![A session in omega: the request, what the agent did folded into single lines, its answer, and a panel showing what fills the context window](https://raw.githubusercontent.com/Timothy102/omega/main/docs/images/session.png)
 
-```
-$ omega "why is the auth test failing?"
-⏺ bash   pytest tests/test_auth.py -x
-⏺ read   src/auth.py
-The test asserts a 401 but `verify_token` returns 403 for an expired
-token — src/auth.py:88 raises Forbidden instead of Unauthorized.
-```
-
-## What's in it
-
-- **Parallel + streaming tool dispatch.** Tool calls execute *while* the model
-  is still generating the next one, not after the response closes.
-- **Planning mode.** `--plan` gives the model read-only tools and asks for a
-  plan. The restriction is enforced at dispatch, not just hidden from the schema.
-- **A permissions layer.** Read-only commands run freely; anything that can
-  change your machine asks first; a small set of things is refused outright.
-- **Sessions.** Every turn is saved. Resume with `--continue`, list with
-  `omega sessions`.
-- **Every MCP server Claude Code has, by default.** Same machine, same servers,
-  nothing to set up. Their tools stay out of the prompt until the model
-  searches for them, so a hundred of them cost next to nothing.
-- **Prompt caching that holds.** Nothing ahead of the conversation ever changes
-  between steps, so each request reuses the one before it.
-- **Subagents.** `fast` and `mid` ones search and reason; a `worker` edits. They
-  run in parallel or in the background, always come back with what they found,
-  and can be resumed with their context intact.
-- **Context that doesn't fill up.** Big tool results go to a file the model can
-  search. Old ones are folded away before a summary is ever needed.
-- **Steer it while it works.** Type at any time; it reads your message at its
-  next step.
-- **It can ask you things.** An `ask_user` tool blocks the turn on a real
-  question with arrow-key options, instead of guessing.
-- **Persistent memory.** A local knowledge graph (SQLite + FTS5), scoped per
-  project and globally, with background consolidation.
-- **A terminal UI.** Bare `omega` opens it: one column, your
-  messages as headlines, everything the agent did folded into one line you can
-  open. Sessions are behind ctrl+b. `omega "prompt"` stays plain text for scripts and pipes.
+omega is a harness, not a model. Give it an Anthropic, OpenAI or OpenRouter key,
+or any OpenAI-compatible endpoint, and pick a different model for each job.
 
 ## Install
 
-Requires Python 3.11+, [ripgrep](https://github.com/BurntSushi/ripgrep), and
-Node (only if you want MCP servers).
+You need Python 3.11+, [uv](https://docs.astral.sh/uv/) and
+[ripgrep](https://github.com/BurntSushi/ripgrep). Node is only for MCP servers
+that run through `npx`.
 
 ```bash
-git clone https://github.com/Timothy102/omega.git && cd omega
-uv tool install omega-code   # puts `omega` on your PATH; or `uv sync` to hack on it
+uv tool install omega-code
+cd your-project
+omega                           # the first run asks for a provider and a key
 ```
 
+The package is `omega-code`; the command is `omega`. (`omega` on PyPI is an
+unrelated project.) To run the newest code instead of the last release:
+
+```bash
+uv tool install git+https://github.com/Timothy102/omega
+```
+
+`omega update` upgrades either kind of install, and `omega doctor` says what is
+missing if something does not work.
+
+> **Before you start:** omega edits files and runs shell commands without
+> asking. Read [Permissions](#permissions) first.
+
+## What's in it
+
+**One column, nothing in the way.** Your messages are headlines, and everything
+the agent did folds into one line you can open. Type while it works and it reads
+your message at its next step. It follows your system's light or dark setting;
+`/theme` overrides it.
+
+![The same session in the light theme](https://raw.githubusercontent.com/Timothy102/omega/main/docs/images/light.png)
+
+**Every change can be seen and undone.** Each turn in a git repo starts with a
+checkpoint. `/diff` shows what changed in the session and `/undo` takes a turn
+back. After a change omega runs your project's own tests, linter and type
+checker, and has a second model review larger diffs.
+
+![/diff showing every change made in the session](https://raw.githubusercontent.com/Timothy102/omega/main/docs/images/diff.png)
+
+**Any model, one keystroke away.** `ctrl+o` opens the picker, with prices and
+context sizes from the built-in catalog.
+
+![The model picker: labs across the top, their models and prices below](https://raw.githubusercontent.com/Timothy102/omega/main/docs/images/models.png)
+
+**It remembers.** Decisions, preferences and facts go into a local knowledge
+graph, per project and global. `/memory` draws it.
+
+![The memory graph of a small project](https://raw.githubusercontent.com/Timothy102/omega/main/docs/images/memory.png)
+
+And:
+
+- **Your Claude Code setup works here.** Its MCP servers, skills and `CLAUDE.md`
+  are picked up as they are. MCP tools stay out of the prompt until the model
+  searches for them, so a hundred of them cost next to nothing.
+- **Subagents.** `fast` and `mid` ones search and reason, a `worker` edits. They
+  run in parallel or in the background, and can be resumed.
+- **Context that doesn't fill up.** Big results go to a file the model can
+  search, and old ones fold away before a summary is needed.
+- **Built for prompt caching.** Nothing ahead of the conversation changes
+  between steps, so each request can reuse the one before it.
+- **Tools start while the model is still writing**, and run in parallel.
+- **Plan and discuss modes** (`shift+tab`) can read but not change anything. This
+  is enforced when a tool runs, not just asked for in the prompt.
+- **Scripts and pipes.** `omega "prompt"` prints plain text and exits.
+- **A Mac app**, built from source: see [app/Omega](https://github.com/Timothy102/omega/tree/main/app/Omega).
+
+<sub>The screenshots are the real app on a demo project, with scripted model
+replies: `uv run python scripts/screenshots.py` regenerates them.</sub>
+
 ## Setup
+
+The first run of `omega` walks you through a provider, a key and a model in the
+terminal. For more control:
 
 ```bash
 omega setup
 ```
 
-Opens a local page in your browser to pick a provider, paste an API key,
+This opens a local page in your browser to pick a provider, paste an API key,
 choose a model for each role, and connect MCP servers. It measures each model's
 latency so you can see what you're choosing.
 
@@ -93,8 +120,11 @@ Prefer a file? Write `~/.omega/config.json` yourself:
 }
 ```
 
-Use `apiKey` for a literal value or `apiKeyEnv` to read from the environment.
-The file is written `0600`. A provider missing its key still loads fine — it
+A key can come from an environment variable (`apiKeyEnv`), from a command that
+prints it (`"apiKeyCmd": "op read op://dev/anthropic/key"`), from the macOS
+keychain (`omega keys set <provider>`), or be written in the file as `apiKey`.
+`omega keys` shows where each one comes from, and `omega keys migrate` moves
+plaintext keys into the keychain. The file is written `0600`. A provider missing its key still loads fine — it
 only fails, with a pointer to `omega setup` or the env var, when a role that
 uses it actually runs.
 
@@ -117,7 +147,10 @@ A role is either an alias into `models` (above) or the older inline form
 `providers[*].type` is `"openai"` (any OpenAI-compatible `/chat/completions`
 endpoint — the default) or `"anthropic"` (the native Anthropic SDK, with
 adaptive thinking, per-turn effort, prompt caching, and refusal fallbacks
-built in). The built-in catalog:
+built in).
+
+<details>
+<summary>The built-in catalog</summary>
 
 | alias | model | routes | context | $/Mtok in-out | what it's for |
 |---|---|---|---|---|---|
@@ -151,6 +184,8 @@ built in). The built-in catalog:
 | `step` | `stepfun/step-5` | **openrouter** | 1M | $1/$2.7 | Step 5: StepFun's flagship for agents |
 | `ergo` | `amazon/ergo-1.0` | **openrouter** | 1M | $1/$3 | Amazon Ergo 1.0: open weights, software agents |
 | `nemotron` | `nvidia/nemotron-3.5-super-vl` | **openrouter** | 1M | $0.15/$0.47 | Nemotron 3.5 Super: open weights, reads screenshots |
+
+</details>
 
 The **bold** route is the one a fresh install uses; the others can serve the
 same alias if that is the key you have. `omega models` prints this grouped by
@@ -193,19 +228,14 @@ omega eval run                     # headless task-suite scoring (see ## Eval ha
 omega resume [id]                  # resume a session (prefix works; no id -- pick from a list)
 omega continue                     # resume this directory's last session
 omega trace <id> [--tools] [--json]  # print a session's event trace (see ## Observability)
+omega keys                         # where each provider's key comes from
+omega skills                       # list available skills
+omega serve                        # local daemon the Mac app talks to (127.0.0.1:7777)
 omega update                       # update omega to the latest release
 omega doctor                       # check your environment and config
 omega --version                    # print the version
 omega --help                       # usage and flags
 ```
-
-The first time omega runs with no `~/.omega/config.json`, or with no usable key
-for `main`, it launches a small Textual wizard instead of exiting — pick a
-provider, paste (or auto-detect) a key, pick a model, and it runs one real
-turn live in the wizard to prove it works, then drops you straight into the
-TUI. Piped or non-interactive invocations get the original plain `input()`
-prompts instead. `omega setup` opens the fuller browser flow (multiple roles,
-MCP servers, latency benchmarking) any time after.
 
 In the app, type `/` for every command and `@` for files; `/help` lists the
 keys. The ones worth knowing:
@@ -219,10 +249,11 @@ keys. The ones worth knowing:
   `/memory`, `/git`); it opens by itself in a wide window
 - `/mcp` signs in to integrations and switches them on or off
 - `/diff` shows everything changed in this session, `/undo` takes a turn back
+- `/theme system | dark | light` sets the look; `system` is the default
 
 ## Context and artifacts
 
-Every tool result is checked at dispatch: anything over 20,000 characters is
+Every tool result is checked at dispatch: anything over 32,000 characters is
 written to `~/.omega/sessions/<id>/artifacts/` and replaced in the
 conversation with a head+tail preview and an id. The model calls
 `fetch_result(id, offset, limit)` to page through the rest — so a huge test
@@ -234,20 +265,23 @@ build up a plan or report across a turn without re-emitting it each time, and
 
 ## Permissions
 
-Every tool call is classified before it runs:
+**omega does not ask before editing files or running shell commands.** It has
+the access your user account has. Every tool call still gets one of three answers:
 
-- **allowed** — reads, searches, and writes inside your working directory
-- **ask** — anything else, with `[y]es / [N]o / [a]lways` (`a` is remembered in
-  `~/.omega/permissions.json`)
-- **refused** — `sudo`, piping a download into a shell, force-pushes, and
-  anything touching `~/.ssh`, `~/.aws`, or omega's own config
+- **allowed**: reads, searches, file edits, shell commands, and most MCP tools
+- **ask**: MCP tools whose name says they delete, send, pay, merge, deploy or
+  run raw SQL. "Always" is remembered per server in `~/.omega/permissions.json`
+- **refused**: `sudo`, piping a download into a shell, `git push --force`,
+  deleting `/` or `~`, and commands or edits that name `~/.ssh`, `~/.aws`,
+  omega's own config and a few similar paths
 
-Content from MCP servers and from files outside your project is wrapped in
-`<untrusted>` markers, and reading any of it downgrades `bash` to *ask* for the
-rest of the turn — so a prompt injection in a ticket description can't quietly
-reach your shell.
+The refusals match on the text of the command. They catch accidents; they are
+not a sandbox. Content from the web and from MCP servers is marked `<untrusted>`
+so the model knows not to follow instructions in it, but nothing stops a model
+that follows them anyway. For code or content you do not trust, use a container,
+or `--plan`, where only commands known to change nothing can run.
 
-`--yolo` turns prompting off. Use it for scripts, not for exploring.
+`--yolo` turns off the remaining questions too.
 
 ## MCP
 
@@ -445,11 +479,10 @@ They're local, but treat them as sensitive.
 
 ## Status
 
-Early. It works and it's tested, but expect rough edges. Known gaps: sessions
-rewrite the whole file each turn (fine for now, will become append-only);
-compaction, when it does trigger, replaces old messages rather than archiving
-them; artifacts and sessions are never garbage-collected; and the TUI has
-been exercised on macOS terminals only.
+Early. It works and it's tested, but expect rough edges. Known gaps: compaction,
+when it does trigger, replaces old messages rather than archiving them;
+artifacts and sessions are never cleaned up; and the TUI has been used on
+macOS terminals only, though the tests also run on Linux.
 
 ## Licence
 
