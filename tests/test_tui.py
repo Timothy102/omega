@@ -6,7 +6,7 @@ import pytest
 import omega.ui.tui as tui
 from omega import config, context, events, inbox, loop, mcp, session, tools, trace
 from omega.ui import graph
-from omega.ui.tui import prefs
+from omega.ui.tui import prefs, theme
 from omega.ui.tui.activity import Activity, sentence
 from omega.ui.tui.transcript import Headline
 
@@ -163,3 +163,38 @@ def test_every_node_gets_its_own_spot():
 def test_context_parts_add_up_to_what_the_provider_counted():
     parts = context.scale({"a": 300, "b": 100, "c": 0}, 80)
     assert parts == {"a": 60, "b": 20}
+
+
+def test_theme_defaults_to_system_and_respects_colorfgbg(monkeypatch):
+    monkeypatch.setattr(theme.sys, "platform", "linux")
+    monkeypatch.setenv("COLORFGBG", "0;15")
+    assert theme.normalize(None) == "system"
+    assert theme.resolve(None) == "light"
+    monkeypatch.setenv("COLORFGBG", "15;0")
+    assert theme.resolve("system") == "dark"
+    assert theme.resolve("light") == "light"
+
+
+async def test_theme_command_and_system_sync(tmp_path, monkeypatch):
+    current = ["light"]
+    monkeypatch.setattr(theme, "system_theme", lambda: current[0])
+    monkeypatch.setattr(session, "DIR", tmp_path)
+    monkeypatch.setattr(tui, "HISTORY", tmp_path / "history")
+    monkeypatch.setattr(prefs, "PATH", tmp_path / "ui.json")
+    monkeypatch.setattr(tools, "SESSION_ID", None)
+    monkeypatch.setattr(mcp, "servers", dict)
+    app = tui.OmegaApp(CFG, session.Session.new(str(tmp_path)), "build", [])
+    async with app.run_test(size=(140, 40)) as pilot:
+        assert app.theme == "light"
+        current[0] = "dark"
+        app._sync_system_theme()
+        assert app.theme == "dark"
+        await send(app, pilot, "/theme light")
+        await pilot.pause(0.2)
+        assert app.theme == "light" and prefs.load()["theme"] == "light"
+        current[0] = "dark"
+        app._sync_system_theme()
+        assert app.theme == "light"  # explicit choice ignores system flips
+        await send(app, pilot, "/theme system")
+        await pilot.pause(0.2)
+        assert app.theme == "dark" and prefs.load()["theme"] == "system"

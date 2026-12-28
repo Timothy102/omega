@@ -38,6 +38,7 @@ _BOTH = 144
 _ROOMY = 150  # enough to show the details without being asked
 _LONG_TURN = 20.0
 _NAMED_AT_ONCE = 6
+_THEME_POLL = 2.0
 
 
 class OmegaApp(App[None]):
@@ -70,9 +71,10 @@ class OmegaApp(App[None]):
         self.files: list[str] = []
         self._turn: Worker[None] | None = None
         self._prefs = prefs.load()
+        self._theme_choice = theme.normalize(self._prefs.get("theme"))
         for look in theme.THEMES:
             self.register_theme(look)
-        self.theme = theme.normalize(self._prefs.get("theme"))
+        self.theme = theme.resolve(self._theme_choice)
 
     def compose(self) -> ComposeResult:
         with Horizontal():
@@ -95,6 +97,10 @@ class OmegaApp(App[None]):
         self.run_worker(self._index_files, thread=True)
         self.run_worker(mcp.ensure_loaded())  # so the first search does not wait for it
         self.run_worker(self._name_old_sessions(), exit_on_error=False)
+        self.set_interval(_THEME_POLL, self._sync_system_theme)
+
+    def on_app_focus(self) -> None:
+        self._sync_system_theme()
 
     def on_unmount(self) -> None:
         inbox.ON_PUSH = None
@@ -126,8 +132,19 @@ class OmegaApp(App[None]):
         self.transcript.dim(text)
 
     def set_theme_choice(self, choice: str) -> None:
-        self.theme = theme.normalize(choice)
-        self._remember("theme", self.theme)
+        self._theme_choice = theme.normalize(choice)
+        self.theme = theme.resolve(self._theme_choice)
+        self._remember("theme", self._theme_choice)
+        if self.is_running and self.query("Composer"):
+            self._refresh()
+
+    def _sync_system_theme(self) -> None:
+        if self._theme_choice != "system":
+            return
+        wanted = theme.system_theme()
+        if self.theme != wanted:
+            self.theme = wanted
+            self._refresh()
 
     def _remember(self, key: str, value: object) -> None:
         self._prefs[key] = value

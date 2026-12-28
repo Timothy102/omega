@@ -18,7 +18,7 @@ from textual.widgets.option_list import Option
 
 from ... import config, events, loop, onboarding
 from .. import format
-from . import theme
+from . import prefs, theme
 from .activity import SPINNER
 
 Body = dict[str, Any]
@@ -357,8 +357,9 @@ class DoneScreen(WizardScreen):
 class OnboardingApp(App[bool]):
     def __init__(self) -> None:
         super().__init__()
-        self.register_theme(theme.THEMES[0])
-        self.theme = theme.THEMES[0].name
+        for look in theme.THEMES:
+            self.register_theme(look)
+        self.theme = theme.resolve(prefs.load().get("theme"))
         self.choice: onboarding._Choice | None = None
         self.main_alias = ""
         self.cheap_alias = ""
