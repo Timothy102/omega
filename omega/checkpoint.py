@@ -19,10 +19,6 @@ DIR = Path.home() / ".omega" / "sessions"
 
 NOT_A_REPO = "not a git repository"
 
-# Pathspec passed to every `git add -A` snapshot: everything except omega's
-# own project-local state directory.
-_PATHSPEC = ("--", ".", ":!.omega")
-
 
 @dataclass(frozen=True)
 class Checkpoint:
@@ -86,12 +82,23 @@ def _temp_index() -> str:
     return path
 
 
+def _stage(root: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Everything but `.omega/`, into the throwaway index `env` points at.
+    Two steps because `git add . :!.omega` fails once `.omega/` is gitignored,
+    which saving a project memory does."""
+    added = subprocess.run(["git", "add", "-A", "--", "."], cwd=root, env=env,
+                           capture_output=True, text=True, timeout=60)
+    if added.returncode != 0:
+        return added
+    return subprocess.run(["git", "rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", ".omega"],
+                          cwd=root, env=env, capture_output=True, text=True, timeout=60)
+
+
 def _write_tree(repo_root: Path) -> str | None:
     idx_path = _temp_index()
     env = {**os.environ, "GIT_INDEX_FILE": idx_path}
     try:
-        added = subprocess.run(["git", "add", "-A", *_PATHSPEC], cwd=repo_root, env=env,
-                               capture_output=True, text=True, timeout=60)
+        added = _stage(repo_root, env)
         if added.returncode != 0:
             return None
         written = subprocess.run(["git", "write-tree"], cwd=repo_root, env=env,
@@ -206,8 +213,7 @@ def diff(session_id: str, since_turn: int | None = None, cwd: str | None = None)
     idx_path = _temp_index()
     env = {**os.environ, "GIT_INDEX_FILE": idx_path}
     try:
-        added = subprocess.run(["git", "add", "-A", *_PATHSPEC], cwd=root, env=env,
-                               capture_output=True, text=True, timeout=60)
+        added = _stage(root, env)
         if added.returncode != 0:
             return f"error: git add failed: {added.stderr.strip()}"
         diffed = subprocess.run(["git", "diff", "--cached", target.tree_sha], cwd=root, env=env,
@@ -233,8 +239,7 @@ def changed_files(session_id: str, since_turn: int | None = None, cwd: str | Non
     idx_path = _temp_index()
     env = {**os.environ, "GIT_INDEX_FILE": idx_path}
     try:
-        added = subprocess.run(["git", "add", "-A", *_PATHSPEC], cwd=root, env=env,
-                               capture_output=True, text=True, timeout=60)
+        added = _stage(root, env)
         if added.returncode != 0:
             return []
         listed = subprocess.run(["git", "diff", "--cached", "--name-only", target.tree_sha],

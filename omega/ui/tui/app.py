@@ -309,7 +309,8 @@ class OmegaApp(App[None]):
 
     def _suggest(self, text: str, cursor: int) -> list[Suggestion]:
         if text.startswith("/") and " " not in text and "\n" not in text:
-            return [(name, c.about) for name, c in COMMANDS.items() if name.startswith(text)]
+            hits = [(name, c.about) for name, c in COMMANDS.items() if name.startswith(text)]
+            return sorted(hits, key=lambda hit: hit[0] != text)  # typed in full comes first
         found = mentions.mention_query(text, cursor)
         return [(path, "") for path in mentions.rank_files(self.files, found.query)] if found else []
 
