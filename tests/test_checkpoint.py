@@ -84,6 +84,16 @@ def test_undo_restores_deleted_tracked_file(repo):
     assert (repo / "a.txt").read_text() == "a\n"
 
 
+def test_checkpoints_work_when_omega_directory_is_gitignored(repo):
+    (repo / ".gitignore").write_text(".omega/\n")
+    (repo / ".omega").mkdir()
+    (repo / ".omega" / "memory.db").write_text("x")
+    assert checkpoint.create("ignored", 1, cwd=str(repo)) is not None
+    (repo / "new.txt").write_text("hello\n")
+    assert "+hello" in checkpoint.diff("ignored", cwd=str(repo))
+    assert checkpoint.changed_files("ignored", cwd=str(repo)) == ["new.txt"]
+
+
 def test_undo_never_touches_omega_directory(repo):
     (repo / ".omega").mkdir()
     (repo / ".omega" / "state.json").write_text('{"x": 1}')

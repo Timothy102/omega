@@ -114,6 +114,11 @@ async def test_effort_and_model_apply_to_the_next_turn(app):
         assert (app.role().model, app.role().effort) == ("n", "high")
 
 
+async def test_a_command_typed_in_full_beats_longer_ones(app):
+    async with app.run_test(size=(140, 40)):
+        assert [name for name, _ in app._suggest("/memory", 7)] == ["/memory", "/memory-gc"]
+
+
 def test_a_burst_of_calls_reads_as_one_sentence():
     calls = [events.ToolStart("1", "read", "read  a/x.py:10+20"), events.ToolStart("2", "read", "read  a/x.py"),
              events.ToolStart("3", "grep", "grep  /q/  in a  (*)"), events.ToolStart("4", "edit", "edit  a/x.py")]
